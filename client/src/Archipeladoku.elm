@@ -105,6 +105,7 @@ type alias Model =
     , deathLinkTriggers : Int
     , disabledLocations : Set String
     , disabledLocationsChecked : Set String
+    , discoTrapDebugQueued : Int
     , discoTrapMap : Dict Int Int
     , discoTrapMax : Int
     , discoTrapOffset : Int
@@ -116,6 +117,7 @@ type alias Model =
     , difficulty : Int
     , duplicateProgression : Int
     , duplicateProgressionInput : String
+    , emojiTrapDebugQueued : Int
     , emojiTrapMap : Dict Int String
     , emojiTrapMax : Int
     , emojiTrapRatio : Int
@@ -199,6 +201,7 @@ type alias Model =
     , toastMessages : List ToastMessage
     , trapDuration : Int
     , trapsWaitForActivity : Bool
+    , tunnelVisionTrapDebugQueued : Int
     , tunnelVisionTrapMax : Int
     , tunnelVisionTrapRatio : Int
     , tunnelVisionTrapRatioInput : String
@@ -405,6 +408,7 @@ init flagsValue =
       , deathLinkTriggers = 0
       , disabledLocations = Set.empty
       , disabledLocationsChecked = Set.empty
+      , discoTrapDebugQueued = 0
       , discoTrapMap = Dict.empty
       , discoTrapMax = 0
       , discoTrapOffset = 0
@@ -416,6 +420,7 @@ init flagsValue =
       , difficulty = 2
       , duplicateProgression = 0
       , duplicateProgressionInput = "0"
+      , emojiTrapDebugQueued = 0
       , emojiTrapMap = Dict.empty
       , emojiTrapMax = 0
       , emojiTrapRatio = 20
@@ -504,6 +509,7 @@ init flagsValue =
       , toastMessages = []
       , trapDuration = 60
       , trapsWaitForActivity = True
+      , tunnelVisionTrapDebugQueued = 0
       , tunnelVisionTrapMax = 0
       , tunnelVisionTrapRatio = 20
       , tunnelVisionTrapRatioInput = "20"
@@ -636,10 +642,16 @@ update msg model =
 
         CancelTrapsPressed ->
             ( { model
-                | discoTrapTimer = 0
+                | discoTrapDebugQueued = 0
+                , discoTrapTimer = 0
+                , discoTrapTriggers = max model.discoTrapTriggers model.discoTrapReceived
+                , emojiTrapDebugQueued = 0
                 , emojiTrapTimer = 0
+                , emojiTrapTriggers = max model.emojiTrapTriggers model.emojiTrapReceived
                 , fireworksTimer = 0
+                , tunnelVisionTrapDebugQueued = 0
                 , tunnelVisionTrapTimer = 0
+                , tunnelVisionTrapTriggers = max model.tunnelVisionTrapTriggers model.tunnelVisionTrapReceived
               }
             , Cmd.none
             )
@@ -2314,16 +2326,16 @@ update msg model =
                 |> andThenIf (not value) releasePendingTraps
 
         TriggerDiscoTrapPressed ->
-            ( { model | discoTrapReceived = model.discoTrapReceived + 1 }
+            ( { model | discoTrapDebugQueued = model.discoTrapDebugQueued + 1 }
             , Cmd.none
             )
-                |> andThen (triggerOrDefer triggerDiscoTrap)
+                |> andThen (triggerOrDefer releasePendingTraps)
 
         TriggerEmojiTrapPressed ->
-            ( { model | emojiTrapReceived = model.emojiTrapReceived + 1 }
+            ( { model | emojiTrapDebugQueued = model.emojiTrapDebugQueued + 1 }
             , Cmd.none
             )
-                |> andThen (triggerOrDefer triggerEmojiTrap)
+                |> andThen (triggerOrDefer releasePendingTraps)
 
         TriggerFireworksPressed ->
             ( { model | fireworksTimer = model.trapDuration }
@@ -2331,10 +2343,10 @@ update msg model =
             )
 
         TriggerTunnelVisionTrapPressed ->
-            ( { model | tunnelVisionTrapReceived = model.tunnelVisionTrapReceived + 1 }
+            ( { model | tunnelVisionTrapDebugQueued = model.tunnelVisionTrapDebugQueued + 1 }
             , Cmd.none
             )
-                |> andThen (triggerOrDefer triggerTunnelVisionTrap)
+                |> andThen (triggerOrDefer releasePendingTraps)
 
         TunnelVisionTrapRatioChanged value ->
             ( { model
@@ -6186,10 +6198,10 @@ isGameInput msg =
             False
 
 
-queuedTraps : Model -> Int -> Int -> Int
-queuedTraps model received triggers =
+queuedTraps : Model -> Int -> Int -> Int -> Int
+queuedTraps model received triggers debugQueued =
     if model.trapsWaitForActivity then
-        max 0 (received - triggers)
+        max 0 (received - triggers) + debugQueued
 
     else
         0
@@ -6222,12 +6234,27 @@ triggerOrDefer trigger model =
         trigger model
 
 
+clearDebugQueuedTraps : Model -> ( Model, Cmd Msg )
+clearDebugQueuedTraps model =
+    ( { model
+        | discoTrapDebugQueued = 0
+        , emojiTrapDebugQueued = 0
+        , tunnelVisionTrapDebugQueued = 0
+      }
+    , Cmd.none
+    )
+
+
 releasePendingTraps : Model -> ( Model, Cmd Msg )
 releasePendingTraps model =
     ( model, Cmd.none )
         |> applyList (\_ -> triggerDiscoTrap) (List.range 1 (model.discoTrapReceived - model.discoTrapTriggers))
         |> applyList (\_ -> triggerEmojiTrap) (List.range 1 (model.emojiTrapReceived - model.emojiTrapTriggers))
         |> applyList (\_ -> triggerTunnelVisionTrap) (List.range 1 (model.tunnelVisionTrapReceived - model.tunnelVisionTrapTriggers))
+        |> applyList (\_ -> startDiscoTrap) (List.range 1 model.discoTrapDebugQueued)
+        |> applyList (\_ -> startEmojiTrap) (List.range 1 model.emojiTrapDebugQueued)
+        |> applyList (\_ -> startTunnelVisionTrap) (List.range 1 model.tunnelVisionTrapDebugQueued)
+        |> andThen clearDebugQueuedTraps
 
 
 trapTimerAfterTrigger : Model -> Int -> Int
@@ -6250,6 +6277,11 @@ timers model =
 
 triggerDiscoTrap : Model -> ( Model, Cmd Msg )
 triggerDiscoTrap model =
+    startDiscoTrap { model | discoTrapTriggers = model.discoTrapTriggers + 1 }
+
+
+startDiscoTrap : Model -> ( Model, Cmd Msg )
+startDiscoTrap model =
     let
         newTimer : Int
         newTimer =
@@ -6259,7 +6291,6 @@ triggerDiscoTrap model =
         | discoTrapOffset = 0
         , discoTrapMax = newTimer
         , discoTrapTimer = newTimer
-        , discoTrapTriggers = model.discoTrapTriggers + 1
       }
     , Cmd.none
     )
@@ -6301,6 +6332,11 @@ updateDiscoTrapMap model =
 
 triggerEmojiTrap : Model -> ( Model, Cmd Msg )
 triggerEmojiTrap model =
+    startEmojiTrap { model | emojiTrapTriggers = model.emojiTrapTriggers + 1 }
+
+
+startEmojiTrap : Model -> ( Model, Cmd Msg )
+startEmojiTrap model =
     let
         newTimer : Int
         newTimer =
@@ -6309,7 +6345,6 @@ triggerEmojiTrap model =
     ( { model
         | emojiTrapMax = newTimer
         , emojiTrapTimer = newTimer
-        , emojiTrapTriggers = model.emojiTrapTriggers + 1
       }
     , Cmd.none
     )
@@ -6416,6 +6451,11 @@ emojiTrapVariantFromString str =
 
 triggerTunnelVisionTrap : Model -> ( Model, Cmd Msg )
 triggerTunnelVisionTrap model =
+    startTunnelVisionTrap { model | tunnelVisionTrapTriggers = model.tunnelVisionTrapTriggers + 1 }
+
+
+startTunnelVisionTrap : Model -> ( Model, Cmd Msg )
+startTunnelVisionTrap model =
     let
         newTimer : Int
         newTimer =
@@ -6424,7 +6464,6 @@ triggerTunnelVisionTrap model =
     ( { model
         | tunnelVisionTrapMax = newTimer
         , tunnelVisionTrapTimer = newTimer
-        , tunnelVisionTrapTriggers = model.tunnelVisionTrapTriggers + 1
       }
     , Cmd.none
     )
@@ -9031,17 +9070,17 @@ viewTrapTimers model =
         entries =
             [ { label = "Disco trap"
               , maxTime = model.discoTrapMax
-              , queued = queuedTraps model model.discoTrapReceived model.discoTrapTriggers
+              , queued = queuedTraps model model.discoTrapReceived model.discoTrapTriggers model.discoTrapDebugQueued
               , timeLeft = model.discoTrapTimer
               }
             , { label = "Emoji trap"
               , maxTime = model.emojiTrapMax
-              , queued = queuedTraps model model.emojiTrapReceived model.emojiTrapTriggers
+              , queued = queuedTraps model model.emojiTrapReceived model.emojiTrapTriggers model.emojiTrapDebugQueued
               , timeLeft = model.emojiTrapTimer
               }
             , { label = "Tunnel vision trap"
               , maxTime = model.tunnelVisionTrapMax
-              , queued = queuedTraps model model.tunnelVisionTrapReceived model.tunnelVisionTrapTriggers
+              , queued = queuedTraps model model.tunnelVisionTrapReceived model.tunnelVisionTrapTriggers model.tunnelVisionTrapDebugQueued
               , timeLeft = model.tunnelVisionTrapTimer
               }
             , { label = "Fireworks"

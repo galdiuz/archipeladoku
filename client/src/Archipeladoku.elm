@@ -100,6 +100,7 @@ type alias Model =
     , connectionHistory : List ConnectionHistoryEntry
     , createHintsWhenScouting : Bool
     , current : Dict ( Int, Int ) CellValue
+    , customTechniques : Set String
     , deathLinkEnabled : Bool
     , deathLinkInput : Bool
     , deathLinkTriggers : Int
@@ -239,6 +240,7 @@ type Msg
     | ConnectionErrorDismissed
     | ConnectionHistoryQuickFillPressed ConnectionHistoryEntry
     | ConnectPressed
+    | CustomTechniqueChanged String Bool
     | DeathLinkInputChanged Bool
     | DeathLinkTriggered Decode.Value
     | DifficultyChanged Int
@@ -403,6 +405,7 @@ init flagsValue =
       , connectionHistory = []
       , createHintsWhenScouting = True
       , current = Dict.empty
+      , customTechniques = Set.fromList (List.map .id solvingTechniques)
       , deathLinkEnabled = False
       , deathLinkInput = False
       , deathLinkTriggers = 0
@@ -828,6 +831,18 @@ update msg model =
             , Cmd.none
             )
                 |> andThen (updateState True)
+
+        CustomTechniqueChanged technique checked ->
+            ( { model
+                | customTechniques =
+                    if checked then
+                        Set.insert technique model.customTechniques
+
+                    else
+                        Set.remove technique model.customTechniques
+              }
+            , Cmd.none
+            )
 
         DifficultyChanged value ->
             ( { model | difficulty = value }
@@ -1581,6 +1596,7 @@ update msg model =
                     , seed = model.seedInput
                     , solveRandomCellRatio = model.solveRandomCellRatio
                     , solveSelectedCellRatio = model.solveSelectedCellRatio
+                    , techniques = Set.toList model.customTechniques
                     , tunnelVisionTrapRatio = model.tunnelVisionTrapRatio
                     }
                 )
@@ -2513,6 +2529,7 @@ type alias GenerateArgs =
     , seed : Int
     , solveRandomCellRatio : Int
     , solveSelectedCellRatio : Int
+    , techniques : List String
     , tunnelVisionTrapRatio : Int
     }
 
@@ -2716,6 +2733,7 @@ type alias YamlOptions =
     , boardsPerCluster : Maybe Int
     , numberOfBoards : Maybe Int
     , difficulty : Maybe Int
+    , customTechniques : Maybe (Set String)
     , progression : Maybe Progression
     , additionalStartingBlocks : Maybe Int
     , duplicateProgression : Maybe Int
@@ -3056,6 +3074,7 @@ encodeGenerateArgs args =
         , ( "seed", Encode.int args.seed )
         , ( "solveRandomCellRatio", Encode.int args.solveRandomCellRatio )
         , ( "solveSelectedCellRatio", Encode.int args.solveSelectedCellRatio )
+        , ( "techniques", Encode.list Encode.string args.techniques )
         , ( "tunnelVisionTrapRatio", Encode.int args.tunnelVisionTrapRatio )
         ]
 
@@ -3335,6 +3354,7 @@ buildOptionsYaml model =
                     , ( "boards_per_cluster", yamlRecordValue <| String.fromInt model.boardsPerCluster )
                     , ( "number_of_boards", yamlRecordValue <| String.fromInt model.numberOfBoards )
                     , ( "difficulty", yamlRecordValue <| difficultyToString model.difficulty )
+                    , ( "custom_techniques", Yaml.Encode.list Yaml.Encode.string (Set.toList model.customTechniques) )
                     , ( "progression", yamlRecordValue <| progressionToString model.progression )
                     , ( "bundle_size", yamlRecordValue <| String.fromInt model.bundleSize )
                     , ( "additional_starting_blocks", yamlRecordValue <| String.fromInt model.additionalStartingBlocks )
@@ -3371,6 +3391,26 @@ yamlRecordValue value =
         ]
 
 
+type alias SolvingTechnique =
+    { id : String
+    , label : String
+    }
+
+
+solvingTechniques : List SolvingTechnique
+solvingTechniques =
+    [ { id = "pointing_pairs", label = "Pointing pairs" }
+    , { id = "box_line_reduction", label = "Box line reduction" }
+    , { id = "naked_pairs", label = "Naked pairs" }
+    , { id = "naked_triples", label = "Naked triples" }
+    , { id = "hidden_pairs", label = "Hidden pairs" }
+    , { id = "hidden_triples", label = "Hidden triples" }
+    , { id = "x_wing", label = "X-Wing" }
+    , { id = "swordfish", label = "Swordfish" }
+    , { id = "y_wing", label = "Y-Wing" }
+    ]
+
+
 difficultyToString : Int -> String
 difficultyToString difficulty =
     case difficulty of
@@ -3388,6 +3428,9 @@ difficultyToString difficulty =
 
         5 ->
             "very_hard"
+
+        0 ->
+            "custom"
 
         _ ->
             "unknown"
@@ -3410,6 +3453,9 @@ difficultyFromString str =
 
         "very_hard" ->
             Ok 5
+
+        "custom" ->
+            Ok 0
 
         _ ->
             Err ("Unknown difficulty: " ++ str)
@@ -3537,6 +3583,16 @@ decodeOptionsYaml =
             decodeYamlOptionString
                 |> yamlAndThenResult difficultyFromString
 
+        yamlTechniquesDecoder : Yaml.Decode.Decoder (Set String)
+        yamlTechniquesDecoder =
+            Yaml.Decode.list Yaml.Decode.string
+                |> Yaml.Decode.map
+                    (\techniques ->
+                        Set.intersect
+                            (Set.fromList techniques)
+                            (Set.fromList (List.map .id solvingTechniques))
+                    )
+
         yamlProgressionDecoder : Yaml.Decode.Decoder Progression
         yamlProgressionDecoder =
             decodeYamlOptionString
@@ -3553,6 +3609,7 @@ decodeOptionsYaml =
         |> Yaml.Decode.andMap (apdkField "boards_per_cluster" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "number_of_boards" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "difficulty" yamlDifficultyDecoder)
+        |> Yaml.Decode.andMap (apdkField "custom_techniques" yamlTechniquesDecoder)
         |> Yaml.Decode.andMap (apdkField "progression" yamlProgressionDecoder)
         |> Yaml.Decode.andMap (apdkField "additional_starting_blocks" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "duplicate_progression" decodeYamlOptionInt)
@@ -7170,6 +7227,7 @@ applyYamlOptions opts model =
         , boardsPerCluster = setIntField .boardsPerCluster .boardsPerCluster
         , numberOfBoards = newNumberOfBoards
         , numberOfBoardsInput = String.fromInt newNumberOfBoards
+        , customTechniques = Maybe.withDefault model.customTechniques opts.customTechniques
         , difficulty = setIntField .difficulty .difficulty
         , progression = opts.progression |> Maybe.withDefault model.progression
         , duplicateProgression = setIntField .duplicateProgression .duplicateProgression
@@ -8043,6 +8101,7 @@ viewMenuOptionsBoard model maxAdditionalStartingBlocks =
                             , " - Medium: Naked pairs/triples."
                             , " - Hard: Hidden pairs/triples."
                             , " - Very Hard: X-Wing, Swordfish, Y-Wing."
+                            , " - Custom: Pick the techniques individually. Naked/hidden singles are always allowed."
                             ]
                         )
                     ]
@@ -8054,7 +8113,32 @@ viewMenuOptionsBoard model maxAdditionalStartingBlocks =
                     , viewRadioButton 3 model.difficulty "difficulty" DifficultyChanged (\_ -> "Medium")
                     , viewRadioButton 4 model.difficulty "difficulty" DifficultyChanged (\_ -> "Hard")
                     , viewRadioButton 5 model.difficulty "difficulty" DifficultyChanged (\_ -> "Very Hard")
+                    , viewRadioButton 0 model.difficulty "difficulty" DifficultyChanged (\_ -> "Custom")
                     ]
+                , if model.difficulty == 0 then
+                    Html.div
+                        [ HA.class "column gap-s"
+                        ]
+                        (List.map
+                            (\technique ->
+                                Html.label
+                                    [ HA.class "row gap-s"
+                                    , HA.style "align-items" "center"
+                                    ]
+                                    [ Html.input
+                                        [ HA.type_ "checkbox"
+                                        , HA.checked (Set.member technique.id model.customTechniques)
+                                        , HE.onCheck (CustomTechniqueChanged technique.id)
+                                        ]
+                                        []
+                                    , Html.text technique.label
+                                    ]
+                            )
+                            solvingTechniques
+                        )
+
+                  else
+                    Html.text ""
                 ]
             , Html.div
                 [ HA.class "column gap-s"

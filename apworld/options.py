@@ -50,6 +50,7 @@ class Difficulty(Options.Choice):
     - Medium: Naked pairs/triples.
     - Hard: Hidden pairs/triples.
     - Very Hard: X-Wing, Swordfish, Y-Wing.
+    - Custom: Use the techniques selected in Custom Techniques. Naked/hidden singles are always allowed.
     """
     display_name = "Difficulty"
     option_beginner = 1
@@ -57,7 +58,28 @@ class Difficulty(Options.Choice):
     option_medium = 3
     option_hard = 4
     option_very_hard = 5
+    option_custom = 0
     default = 2
+
+
+class CustomTechniques(Options.OptionSet):
+    """The solving techniques allowed when Difficulty is set to Custom. Naked/hidden singles are
+    always allowed. Valid values: pointing_pairs, box_line_reduction, naked_pairs, naked_triples,
+    hidden_pairs, hidden_triples, x_wing, swordfish, y_wing.
+    """
+    display_name = "Custom Techniques"
+    default = (
+        "pointing_pairs",
+        "box_line_reduction",
+        "naked_pairs",
+        "naked_triples",
+        "hidden_pairs",
+        "hidden_triples",
+        "x_wing",
+        "swordfish",
+        "y_wing",
+    )
+    valid_keys = frozenset(default)
 
 
 class Progression(Options.Choice):
@@ -215,6 +237,7 @@ option_groups = [
             BoardsPerCluster,
             NumberOfBoards,
             Difficulty,
+            CustomTechniques,
             Progression,
             BundleSize,
             AdditionalStartingBlocks,
@@ -244,6 +267,7 @@ class ArchipeladokuOptions(Options.PerGameCommonOptions):
     boards_per_cluster: BoardsPerCluster
     number_of_boards: NumberOfBoards
     difficulty: Difficulty
+    custom_techniques: CustomTechniques
     progression: Progression
     bundle_size: BundleSize
     additional_starting_blocks: AdditionalStartingBlocks

@@ -29,6 +29,18 @@ type PeerMap = number[][]
 type PossibilitiesMap = Int32Array
 
 
+type Technique =
+    | 'pointing_pairs'
+    | 'box_line_reduction'
+    | 'naked_pairs'
+    | 'naked_triples'
+    | 'hidden_pairs'
+    | 'hidden_triples'
+    | 'x_wing'
+    | 'swordfish'
+    | 'y_wing'
+
+
 type GenerateArgs = GenerateLocalArgs | GenerateServerArgs
 
 
@@ -48,6 +60,7 @@ interface GenerateLocalArgs {
     seed: number
     solveRandomCellRatio: number
     solveSelectedCellRatio: number
+    techniques: string[]
     tunnelVisionTrapRatio: number
 }
 
@@ -63,6 +76,7 @@ interface GenerateServerArgs {
     difficulty: number
     initialUnlockCount: number
     seed: number
+    techniques?: string[]
 }
 
 
@@ -158,7 +172,6 @@ interface ClusterGenerationState {
     cellColIndicesMap: CellIndex[][][]
     cellRowIndicesMap: CellIndex[][][]
     cellIndicesToRemoveGivensFrom: Set<CellIndex>
-    difficulty: number
     firstClusterRetries: number
     givens: Int32Array
     initialUnlockCount: number
@@ -168,6 +181,7 @@ interface ClusterGenerationState {
     remainingClusters: Cell[][]
     solution: Int32Array
     solutionHistory: SolutionHistory[]
+    techniques: Set<Technique>
     unlockMap: Map<number, number>
 }
 
@@ -204,6 +218,20 @@ const emojiTrapId = 401
 const discoTrapId = 402
 const tunnelVisionTrapId = 403
 const nothingId = 99
+
+const techniqueTiers: Record<Technique, number> = {
+    pointing_pairs: 2,
+    box_line_reduction: 2,
+    naked_pairs: 3,
+    naked_triples: 3,
+    hidden_pairs: 4,
+    hidden_triples: 4,
+    x_wing: 5,
+    swordfish: 5,
+    y_wing: 5,
+}
+
+const customDifficulty = 0
 
 
 export function initGeneration(args: GenerateArgs): BoardGenerationState {
@@ -279,7 +307,6 @@ export function initGeneration(args: GenerateArgs): BoardGenerationState {
             cellColIndicesMap: cellColIndicesMap,
             cellRowIndicesMap: cellRowIndicesMap,
             cellIndicesToRemoveGivensFrom: new Set(cellIndices),
-            difficulty: args.difficulty,
             givens: new Int32Array(totalArraySize),
             initialUnlockCount: initialUnlockCount,
             puzzleAreas: puzzleAreas,
@@ -289,6 +316,7 @@ export function initGeneration(args: GenerateArgs): BoardGenerationState {
             remainingClusters: clusters.slice(),
             solution: new Int32Array(totalArraySize),
             solutionHistory: [],
+            techniques: resolveTechniques(args.difficulty, args.techniques ?? []),
         },
     }
 }
@@ -1542,11 +1570,11 @@ function removeGivenNumbers(cluster: Cell[], state: ClusterGenerationState): voi
             }
         }
 
-        // Retry if difficulty is too low.
+        // Retry if the puzzle can be solved without the hardest techniques.
         const maxRetries = 10
-        const threshold = state.difficulty - (retryCount < (maxRetries / 2) ? 1 : 2)
+        const lowerTechniques = techniquesBelowTopTiers(state.techniques, retryCount < (maxRetries / 2) ? 1 : 2)
 
-        if (retryCount >= maxRetries || threshold <= 0) {
+        if (retryCount >= maxRetries || lowerTechniques === null) {
             break
         }
 
@@ -1566,7 +1594,7 @@ function removeGivenNumbers(cluster: Cell[], state: ClusterGenerationState): voi
             clusterBlockIndices,
             clusterLineIndices,
             state,
-            threshold
+            lowerTechniques
         )
 
         if (!isSolvableBelow) {
@@ -1584,6 +1612,37 @@ function removeGivenNumbers(cluster: Cell[], state: ClusterGenerationState): voi
 }
 
 
+function resolveTechniques(difficulty: number, customTechniques: string[]): Set<Technique> {
+    const techniques = new Set<Technique>()
+
+    for (const [technique, tier] of Object.entries(techniqueTiers) as [Technique, number][]) {
+        if (difficulty === customDifficulty) {
+            if (customTechniques.includes(technique)) {
+                techniques.add(technique)
+            }
+        } else if (tier <= difficulty) {
+            techniques.add(technique)
+        }
+    }
+
+    return techniques
+}
+
+
+function techniquesBelowTopTiers(techniques: Set<Technique>, tiersToRemove: number): Set<Technique> | null {
+    const tiers = [...new Set([...techniques].map(technique => techniqueTiers[technique]))]
+    tiers.sort((a, b) => b - a)
+
+    if (tiersToRemove > tiers.length) {
+        return null
+    }
+
+    const removedTiers = new Set(tiers.slice(0, tiersToRemove))
+
+    return new Set([...techniques].filter(technique => !removedTiers.has(techniqueTiers[technique])))
+}
+
+
 function solveWithLogic(
     solution: Int32Array,
     possibilitiesMap: PossibilitiesMap,
@@ -1592,7 +1651,7 @@ function solveWithLogic(
     blockIndices: CellIndex[][],
     lineIndices: CellIndex[][],
     state: ClusterGenerationState,
-    difficulty: number = state.difficulty,
+    techniques: Set<Technique> = state.techniques,
 ): boolean {
     let madeProgress: boolean = true
 
@@ -1601,25 +1660,22 @@ function solveWithLogic(
         () => applyHiddenSingles(solution, possibilitiesMap, cellIndices, areaIndices, state),
     ]
 
-    if (difficulty >= 2) {
-        functionsToApply.push(() => applyPointingPairs(solution, possibilitiesMap, blockIndices, state))
-        functionsToApply.push(() => applyBoxLineReduction(solution, possibilitiesMap, lineIndices, state))
-    }
+    const techniqueFunctions: [Technique, () => boolean][] = [
+        ['pointing_pairs', () => applyPointingPairs(solution, possibilitiesMap, blockIndices, state)],
+        ['box_line_reduction', () => applyBoxLineReduction(solution, possibilitiesMap, lineIndices, state)],
+        ['naked_pairs', () => applyNakedPairs(solution, possibilitiesMap, areaIndices)],
+        ['naked_triples', () => applyNakedTriples(solution, possibilitiesMap, areaIndices)],
+        ['hidden_pairs', () => applyHiddenPairs(solution, possibilitiesMap, areaIndices, state)],
+        ['hidden_triples', () => applyHiddenTriples(solution, possibilitiesMap, areaIndices, state)],
+        ['x_wing', () => applyXWing(solution, possibilitiesMap, state, cellIndices)],
+        ['swordfish', () => applySwordfish(solution, possibilitiesMap, state, cellIndices)],
+        ['y_wing', () => applyYWing(solution, possibilitiesMap, state, cellIndices)],
+    ]
 
-    if (difficulty >= 3) {
-        functionsToApply.push(() => applyNakedPairs(solution, possibilitiesMap, areaIndices))
-        functionsToApply.push(() => applyNakedTriples(solution, possibilitiesMap, areaIndices))
-    }
-
-    if (difficulty >= 4) {
-        functionsToApply.push(() => applyHiddenPairs(solution, possibilitiesMap, areaIndices, state))
-        functionsToApply.push(() => applyHiddenTriples(solution, possibilitiesMap, areaIndices, state))
-    }
-
-    if (difficulty >= 5) {
-        functionsToApply.push(() => applyXWing(solution, possibilitiesMap, state, cellIndices))
-        functionsToApply.push(() => applySwordfish(solution, possibilitiesMap, state, cellIndices))
-        functionsToApply.push(() => applyYWing(solution, possibilitiesMap, state, cellIndices))
+    for (const [technique, fun] of techniqueFunctions) {
+        if (techniques.has(technique)) {
+            functionsToApply.push(fun)
+        }
     }
 
     while (madeProgress) {

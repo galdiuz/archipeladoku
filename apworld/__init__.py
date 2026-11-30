@@ -508,6 +508,11 @@ class ArchipeladokuWorld(World):
             "blockUnlockOrder": self.block_unlock_order,
             "clusters": [cluster.positions for cluster in self.clusters.values()],
             "difficulty": self.options.difficulty.value,
+            "techniques": (
+                sorted(self.options.custom_techniques.value)
+                if self.options.difficulty == options.Difficulty.option_custom
+                else []
+            ),
             "locationScouting": self.options.location_scouting.value,
             "progression": self.options.progression.value,
             "seed": self.random.getrandbits(32),

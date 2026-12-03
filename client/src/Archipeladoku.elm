@@ -6579,6 +6579,7 @@ loadSavedGame save model =
         , solveSelectedCellReceived = if save.gameIsLocal then save.solveSelectedCellReceived else 0
         , solveSelectedCellUsed = save.solveSelectedCellUsed
         , solvedLocations = save.solvedLocations
+        , tunnelVisionTrapReceived = 0
         , tunnelVisionTrapTriggers = save.tunnelVisionTrapTriggers
         , unlockMap = save.unlockMap
         , unlockedBlocks = if save.gameIsLocal then save.unlockedBlocks else Set.empty

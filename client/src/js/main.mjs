@@ -395,62 +395,78 @@ client.deathLink.on('deathReceived', (source, time, cause) => {
     app.ports.receiveDeathLink.send({ source: source, time: time, cause: cause })
 })
 
+let handledByTypedEvent = false
+
+function forwardTypedMessage(message) {
+    handledByTypedEvent = true
+    app.ports.receiveMessage.send(message)
+}
+
+client.messages.on('message', (text, nodes) => {
+    if (handledByTypedEvent) {
+        handledByTypedEvent = false
+        return
+    }
+
+    app.ports.receiveMessage.send({ type: 'untyped', nodes: nodes })
+})
+
 client.messages.on('adminCommand', (text, nodes) => {
-    app.ports.receiveMessage.send({ type: 'adminCommand', nodes: nodes })
+    forwardTypedMessage({ type: 'adminCommand', nodes: nodes })
 })
 
 client.messages.on('chat', (text, player, nodes) => {
-    app.ports.receiveMessage.send({ type: 'chat', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'chat', player: player, nodes: nodes })
 })
 
 client.messages.on('collected', (text, player, nodes) => {
-    app.ports.receiveMessage.send({ type: 'collected', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'collected', player: player, nodes: nodes })
 })
 
 client.messages.on('connected', (text, player, tags, nodes) => {
-    app.ports.receiveMessage.send({ type: 'connected', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'connected', player: player, nodes: nodes })
 })
 
 client.messages.on('countdown', (text, value, nodes) => {
-    app.ports.receiveMessage.send({ type: 'countdown', value: value, nodes: nodes })
+    forwardTypedMessage({ type: 'countdown', value: value, nodes: nodes })
 })
 
 client.messages.on('disconnected', (text, player, nodes) => {
-    app.ports.receiveMessage.send({ type: 'disconnected', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'disconnected', player: player, nodes: nodes })
 })
 
 client.messages.on('goaled', (text, player, nodes) => {
-    app.ports.receiveMessage.send({ type: 'goaled', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'goaled', player: player, nodes: nodes })
 })
 
 client.messages.on('itemCheated', (text, item, nodes) => {
-    app.ports.receiveMessage.send({ type: 'itemCheated', item: item, nodes: nodes })
+    forwardTypedMessage({ type: 'itemCheated', item: item, nodes: nodes })
 })
 
 client.messages.on('itemHinted', (text, item, found, nodes) => {
-    app.ports.receiveMessage.send({ type: 'itemHinted', item: item, found: found, nodes: nodes })
+    forwardTypedMessage({ type: 'itemHinted', item: item, found: found, nodes: nodes })
 })
 
 client.messages.on('itemSent', (text, item, nodes) => {
-    app.ports.receiveMessage.send({ type: 'itemSent', item: item, nodes: nodes })
+    forwardTypedMessage({ type: 'itemSent', item: item, nodes: nodes })
 })
 
 client.messages.on('released', (text, player, nodes) => {
-    app.ports.receiveMessage.send({ type: 'released', player: player, nodes: nodes })
+    forwardTypedMessage({ type: 'released', player: player, nodes: nodes })
 })
 
 client.messages.on('serverChat', (text, nodes) => {
-    app.ports.receiveMessage.send({ type: 'serverChat', nodes: nodes })
+    forwardTypedMessage({ type: 'serverChat', nodes: nodes })
 })
 
 client.messages.on('tagsUpdated', (text, player, tags, nodes) => {
-    app.ports.receiveMessage.send({ type: 'tagsUpdated', player: player, tags: tags, nodes: nodes })
+    forwardTypedMessage({ type: 'tagsUpdated', player: player, tags: tags, nodes: nodes })
 })
 
 client.messages.on('tutorial', (text, nodes) => {
-    app.ports.receiveMessage.send({ type: 'tutorial', nodes: nodes })
+    forwardTypedMessage({ type: 'tutorial', nodes: nodes })
 })
 
 client.messages.on('userCommand', (text, nodes) => {
-    app.ports.receiveMessage.send({ type: 'userCommand', nodes: nodes })
+    forwardTypedMessage({ type: 'userCommand', nodes: nodes })
 })

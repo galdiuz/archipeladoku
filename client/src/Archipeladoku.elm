@@ -152,6 +152,7 @@ type alias Model =
     , locationScouting : LocationScouting
     , lockedBlocks : List ( Int, Int )
     , messageCounter : Int
+    , messageFilter : MessageFilter
     , messageInput : String
     , messages : List Message
     , numberOfBoards : Int
@@ -186,6 +187,7 @@ type alias Model =
     , serverCheckedLocations : Set Int
     , showInputErrors : Bool
     , showKeybindingsMenu : Bool
+    , showMessageFilterMenu : Bool
     , showToastMessages : Bool
     , solution : Dict ( Int, Int ) Int
     , solveRandomCellRatio : Int
@@ -292,6 +294,7 @@ type Msg
     | KeyBindingCaptured String
     | LoadYamlPressed
     | LocationScoutingChanged LocationScouting
+    | MessageFilterChanged MessageFilter
     | MessageInputChanged String
     | MoveSelectionPressed ( Int, Int )
     | NoOp
@@ -343,6 +346,7 @@ type Msg
     | ToggleCandidateModePressed
     | ToggleHighlightModePressed
     | ToggleKeybindingsMenuPressed
+    | ToggleMessageFilterMenuPressed
     | TrapDurationChanged String
     | TrapGateChecked Time.Posix
     | TrapsWaitForActivityChanged Bool
@@ -455,6 +459,7 @@ init flagsValue =
       , locationScouting = ScoutingManual
       , lockedBlocks = []
       , messageCounter = 0
+      , messageFilter = defaultMessageFilter
       , messageInput = ""
       , messages = []
       , numberOfBoards = 5
@@ -494,6 +499,7 @@ init flagsValue =
       , serverCheckedLocations = Set.empty
       , showInputErrors = True
       , showKeybindingsMenu = False
+      , showMessageFilterMenu = False
       , showToastMessages = True
       , solution = Dict.empty
       , solveRandomCellRatio = 150
@@ -553,7 +559,10 @@ subscriptions model =
           else
             Sub.none
         , if model.showKeybindingsMenu && model.listeningForBinding == Nothing then
-            Browser.Events.onKeyDown escapeToCloseDecoder
+            Browser.Events.onKeyDown (escapeToCloseDecoder ToggleKeybindingsMenuPressed)
+
+          else if model.showMessageFilterMenu then
+            Browser.Events.onKeyDown (escapeToCloseDecoder ToggleMessageFilterMenuPressed)
 
           else
             Sub.none
@@ -795,36 +804,31 @@ update msg model =
 
         DeathLinkTriggered value ->
             let
-                message : String
-                message =
+                nodes : List MessageNode
+                nodes =
                     case Decode.decodeValue deathLinkDecoder value of
                         Ok deathLink ->
-                            case deathLink.cause of
-                                Just cause ->
-                                    String.concat
-                                        [ "Death Link triggered by "
-                                        , deathLink.source
-                                        , ": "
-                                        , cause
-                                        , "."
-                                        ]
+                            List.concat
+                                [ [ TextualMessageNode "Death Link triggered by "
+                                  , PlayerMessageNode deathLink.source deathLink.source
+                                  ]
+                                , case deathLink.cause of
+                                    Just cause ->
+                                        [ TextualMessageNode (": " ++ cause ++ ".") ]
 
-                                Nothing ->
-                                    String.concat
-                                        [ "Death Link triggered by "
-                                        , deathLink.source
-                                        , "."
-                                        ]
+                                    Nothing ->
+                                        [ TextualMessageNode "." ]
+                                ]
 
                         Err _ ->
-                            "Death Link triggered"
+                            [ TextualMessageNode "Death Link triggered" ]
             in
             ( { model
                 | current = Dict.empty
                 , deathLinkTriggers = model.deathLinkTriggers + 1
                 , undoStack = []
               }
-                |> addLocalMessage True message
+                |> addMessageIf LocalDeathLinkMessage True nodes
             , Cmd.none
             )
                 |> andThen (updateState True)
@@ -1157,7 +1161,10 @@ update msg model =
                         _ ->
                             model.gameState
               }
-                |> addLocalMessage (not status && model.gameState == Playing) "Disconnected from server."
+                |> addTextMessageIf
+                    LocalDisconnectedMessage
+                    (not status && model.gameState == Playing)
+                    "Disconnected from server."
             , Cmd.none
             )
                 |> andThenIf (status && model.gameState == Connecting) addConnectionHistory
@@ -1449,6 +1456,14 @@ update msg model =
         LocationScoutingChanged value ->
             ( { model | locationScouting = value }
             , Cmd.none
+            )
+
+        MessageFilterChanged filter ->
+            ( { model | messageFilter = filter }
+            , setLocalStorage
+                ( "apdk-message-filter"
+                , Encode.encode 0 (encodeMessageFilter filter)
+                )
             )
 
         MessageInputChanged value ->
@@ -1752,7 +1767,8 @@ update msg model =
                         , removeRandomCandidateUsed = model.removeRandomCandidateUsed + 1
                         , seed = newSeed
                       }
-                        |> addLocalMessage
+                        |> addTextMessageIf
+                            LocalItemUsageMessage
                             True
                             (String.concat
                                 [ "Used Remove Random Candidate item to remove candidate "
@@ -1768,7 +1784,8 @@ update msg model =
 
                 ( Nothing, True ) ->
                     ( model
-                        |> addLocalMessage
+                        |> addTextMessageIf
+                            LocalItemUsageMessage
                             True
                             "Remove Random Candidate item could not be used because there are no valid candidates to remove in the selected board."
                     , Cmd.none
@@ -1826,6 +1843,7 @@ update msg model =
                 , emojiTrapVariant = defaults.emojiTrapVariant
                 , fireworkOnNothing = defaults.fireworkOnNothing
                 , keyBindings = defaults.keyBindings
+                , messageFilter = defaults.messageFilter
                 , showInputErrors = defaults.showInputErrors
                 , showToastMessages = defaults.showToastMessages
                 , trapDuration = defaults.trapDuration
@@ -2051,7 +2069,8 @@ update msg model =
                         , seed = newSeed
                         , solveRandomCellUsed = model.solveRandomCellUsed + 1
                       }
-                        |> addLocalMessage
+                        |> addTextMessageIf
+                            LocalItemUsageMessage
                             True
                             (String.concat
                                 [ "Used Solve Random Cell item at Cell "
@@ -2065,7 +2084,8 @@ update msg model =
 
                 ( Nothing, True ) ->
                     ( model
-                        |> addLocalMessage
+                        |> addTextMessageIf
+                            LocalItemUsageMessage
                             True
                             "Solve Random Cell item could not be used because there are no unsolved visible cells in the selected board."
                     , Cmd.none
@@ -2110,7 +2130,8 @@ update msg model =
                 ( model, Cmd.none )
 
             else if not (Set.member model.selectedCell model.visibleCells) then
-                ( addLocalMessage
+                ( addTextMessageIf
+                    LocalItemUsageMessage
                     True
                     (String.concat
                         [ "Solve Selected Cell item at Cell "
@@ -2124,7 +2145,8 @@ update msg model =
                 )
 
             else if Set.member model.selectedCell model.givens then
-                ( addLocalMessage
+                ( addTextMessageIf
+                    LocalItemUsageMessage
                     True
                     (String.concat
                         [ "Solve Selected Cell item at Cell "
@@ -2144,7 +2166,8 @@ update msg model =
                     , pendingCellChanges = Set.insert model.selectedCell model.pendingCellChanges
                     , solveSelectedCellUsed = model.solveSelectedCellUsed + 1
                   }
-                    |> addLocalMessage
+                    |> addTextMessageIf
+                        LocalItemUsageMessage
                         True
                         (String.concat
                             [ "Used Solve Selected Cell item at Cell "
@@ -2300,6 +2323,11 @@ update msg model =
 
         ToggleKeybindingsMenuPressed ->
             ( { model | showKeybindingsMenu = not model.showKeybindingsMenu }
+            , Cmd.none
+            )
+
+        ToggleMessageFilterMenuPressed ->
+            ( { model | showMessageFilterMenu = not model.showMessageFilterMenu }
             , Cmd.none
             )
 
@@ -2616,11 +2644,42 @@ type alias MessageItem =
 
 
 type MessageNode
-    = ItemMessageNode String
+    = ItemMessageNode Int String
     | LocationMessageNode String
     | ColorMessageNode String String
     | TextualMessageNode String
-    | PlayerMessageNode String
+    | PlayerMessageNode String String
+
+
+type alias MessageFilter =
+    Dict String MessageVisibility
+
+
+type MessageVisibility
+    = ShowAllMessages
+    | ShowRelevantMessages
+    | HideMessages
+
+
+type MessageKind
+    = AdminCommandKind
+    | ChatKind
+    | CollectedKind
+    | ConnectedKind
+    | CountdownKind
+    | DeathLinkKind
+    | DisconnectedKind
+    | GoaledKind
+    | ItemCheatedKind
+    | ItemHintedKind
+    | ItemSentKind
+    | ItemUsageKind
+    | LocalUnlockKind
+    | ReleasedKind
+    | ServerChatKind
+    | TagsUpdatedKind
+    | TutorialKind
+    | UserCommandKind
 
 
 type MessageExtra
@@ -2634,7 +2693,10 @@ type MessageExtra
     | ItemCheatedMessage MessageItem
     | ItemHintedMessage MessageItem
     | ItemSentMessage MessageItem
-    | LocalMessage
+    | LocalDeathLinkMessage
+    | LocalDisconnectedMessage
+    | LocalItemUsageMessage
+    | LocalUnlockMessage
     | ReleasedMessage MessagePlayer
     | ServerChatMessage
     | TagsUpdatedMessage MessagePlayer
@@ -2779,8 +2841,8 @@ codeDecoder =
 
 keyDownDecoder : Model -> Decode.Decoder ( Msg, Bool )
 keyDownDecoder model =
-    if model.showKeybindingsMenu then
-        Decode.fail "keybindings menu open"
+    if model.showKeybindingsMenu || model.showMessageFilterMenu then
+        Decode.fail "menu open"
 
     else
         codeDecoder
@@ -2806,13 +2868,13 @@ keyBindingCaptureDecoder model =
             Decode.fail "not listening for a binding"
 
 
-escapeToCloseDecoder : Decode.Decoder Msg
-escapeToCloseDecoder =
+escapeToCloseDecoder : Msg -> Decode.Decoder Msg
+escapeToCloseDecoder closeMsg =
     Decode.field "code" Decode.string
         |> Decode.andThen
             (\code ->
                 if code == "Escape" then
-                    Decode.succeed ToggleKeybindingsMenuPressed
+                    Decode.succeed closeMsg
 
                 else
                     Decode.fail code
@@ -3182,6 +3244,9 @@ messageExtraDecoder =
                     "serverChat" ->
                         Decode.succeed ServerChatMessage
 
+                    "untyped" ->
+                        Decode.succeed ServerChatMessage
+
                     "tagsUpdated" ->
                         Decode.map TagsUpdatedMessage
                             (Decode.field "player" messagePlayerDecoder)
@@ -3219,7 +3284,8 @@ messageNodeDecoder =
             (\nodeType ->
                 case nodeType of
                     "item" ->
-                        Decode.map ItemMessageNode
+                        Decode.map2 ItemMessageNode
+                            (Decode.at [ "item", "flags" ] Decode.int)
                             (Decode.field "text" Decode.string)
 
                     "location" ->
@@ -3235,12 +3301,36 @@ messageNodeDecoder =
                         Decode.map TextualMessageNode
                             (Decode.field "text" Decode.string)
 
+                    "entrance" ->
+                        Decode.map (ColorMessageNode "blue")
+                            (Decode.field "text" Decode.string)
+
                     "player" ->
-                        Decode.map PlayerMessageNode
+                        Decode.map2 PlayerMessageNode
+                            (Decode.at [ "player", "name" ] Decode.string)
                             (Decode.field "text" Decode.string)
 
                     _ ->
                         Decode.fail ("Unknown message node type: " ++ nodeType)
+            )
+
+
+encodeMessageFilter : MessageFilter -> Encode.Value
+encodeMessageFilter filter =
+    Encode.dict identity (messageVisibilityToString >> Encode.string) filter
+
+
+messageFilterDecoder : Decode.Decoder MessageFilter
+messageFilterDecoder =
+    Decode.dict Decode.string
+        |> Decode.map
+            (\values ->
+                Dict.toList values
+                    |> List.filterMap
+                        (\( kind, value ) ->
+                            Maybe.map (Tuple.pair kind) (messageVisibilityFromString value)
+                        )
+                    |> Dict.fromList
             )
 
 
@@ -4225,6 +4315,18 @@ updateFromLocalStorageValue key value model =
             , Cmd.none
             )
 
+        "apdk-message-filter" ->
+            case Decode.decodeString messageFilterDecoder value of
+                Ok filter ->
+                    ( { model | messageFilter = filter }
+                    , Cmd.none
+                    )
+
+                Err _ ->
+                    ( model
+                    , Cmd.none
+                    )
+
         "apdk-show-input-errors" ->
             ( { model | showInputErrors = value == "1" }
             , Cmd.none
@@ -5023,7 +5125,8 @@ unlockBlock triggerAnimations block model =
         , visibleCells = newVisibleCells
       }
         |> autoFillCandidatesOnUnlock (Set.diff blockCells model.visibleCells)
-        |> addLocalMessage
+        |> addTextMessageIf
+            LocalUnlockMessage
             model.gameIsLocal
             (String.concat
                 [ "Unlocked Block "
@@ -5214,39 +5317,39 @@ updateStateItem triggerAnimations item model =
 
         SolveSelectedCell ->
             ( { model | solveSelectedCellReceived = model.solveSelectedCellReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked a Solve Selected Cell."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Solve Selected Cell."
             , Cmd.none
             )
 
         SolveRandomCell ->
             ( { model | solveRandomCellReceived = model.solveRandomCellReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked a Solve Random Cell."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Solve Random Cell."
             , Cmd.none
             )
 
         RemoveRandomCandidate ->
             ( { model | removeRandomCandidateReceived = model.removeRandomCandidateReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked a Remove Random Candidate."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Remove Random Candidate."
             , Cmd.none
             )
 
         DiscoTrap ->
             ( { model | discoTrapReceived = model.discoTrapReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked a Disco Trap."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Disco Trap."
             , Cmd.none
             )
                 |> andThenIf (model.discoTrapReceived >= model.discoTrapTriggers) (triggerOrDefer triggerDiscoTrap)
 
         EmojiTrap ->
             ( { model | emojiTrapReceived = model.emojiTrapReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked an Emoji Trap."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked an Emoji Trap."
             , Cmd.none
             )
                 |> andThenIf (model.emojiTrapReceived >= model.emojiTrapTriggers) (triggerOrDefer triggerEmojiTrap)
 
         TunnelVisionTrap ->
             ( { model | tunnelVisionTrapReceived = model.tunnelVisionTrapReceived + 1 }
-                |> addLocalMessage model.gameIsLocal "Unlocked a Tunnel Vision Trap."
+                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Tunnel Vision Trap."
             , Cmd.none
             )
                 |> andThenIf (model.tunnelVisionTrapReceived >= model.tunnelVisionTrapTriggers) (triggerOrDefer triggerTunnelVisionTrap)
@@ -5760,12 +5863,17 @@ addMessage message model =
     }
 
 
-addLocalMessage : Bool -> String -> Model -> Model
-addLocalMessage condition text =
+addTextMessageIf : MessageExtra -> Bool -> String -> Model -> Model
+addTextMessageIf extra condition text =
+    addMessageIf extra condition [ TextualMessageNode text ]
+
+
+addMessageIf : MessageExtra -> Bool -> List MessageNode -> Model -> Model
+addMessageIf extra condition nodes =
     if condition then
         addMessage
-            { nodes = [ TextualMessageNode text ]
-            , extra = LocalMessage
+            { nodes = nodes
+            , extra = extra
             }
 
     else
@@ -5778,17 +5886,280 @@ showAsToast player message =
         AdminCommandMessage ->
             False
 
-        ChatMessage _ ->
+        TutorialMessage ->
+            False
+
+        UserCommandMessage ->
+            False
+
+        _ ->
+            isRelevantMessage player message
+
+
+defaultMessageFilter : MessageFilter
+defaultMessageFilter =
+    Dict.empty
+
+
+hideAllMessageFilter : MessageFilter
+hideAllMessageFilter =
+    allMessageKinds
+        |> List.map (\kind -> ( messageKindToString kind, HideMessages ))
+        |> Dict.fromList
+
+
+relevantOnlyMessageFilter : MessageFilter -> MessageFilter
+relevantOnlyMessageFilter filter =
+    allMessageKinds
+        |> List.filter messageKindHasRelevance
+        |> List.map (\kind -> ( messageKindToString kind, ShowRelevantMessages ))
+        |> Dict.fromList
+        |> (\relevant -> Dict.union relevant filter)
+
+
+messageVisibilityToString : MessageVisibility -> String
+messageVisibilityToString visibility =
+    case visibility of
+        ShowAllMessages ->
+            "all"
+
+        ShowRelevantMessages ->
+            "relevant"
+
+        HideMessages ->
+            "hidden"
+
+
+messageVisibilityFromString : String -> Maybe MessageVisibility
+messageVisibilityFromString string =
+    case string of
+        "all" ->
+            Just ShowAllMessages
+
+        "relevant" ->
+            Just ShowRelevantMessages
+
+        "hidden" ->
+            Just HideMessages
+
+        _ ->
+            Nothing
+
+
+allMessageKinds : List MessageKind
+allMessageKinds =
+    [ ItemSentKind
+    , ItemCheatedKind
+    , ItemHintedKind
+    , CollectedKind
+    , ConnectedKind
+    , DisconnectedKind
+    , GoaledKind
+    , ReleasedKind
+    , TagsUpdatedKind
+    , DeathLinkKind
+    , ChatKind
+    , ServerChatKind
+    , CountdownKind
+    , UserCommandKind
+    , AdminCommandKind
+    , TutorialKind
+    , LocalUnlockKind
+    , ItemUsageKind
+    ]
+
+
+messageKindToString : MessageKind -> String
+messageKindToString kind =
+    case kind of
+        AdminCommandKind ->
+            "adminCommand"
+
+        ChatKind ->
+            "chat"
+
+        CollectedKind ->
+            "collected"
+
+        ConnectedKind ->
+            "connected"
+
+        CountdownKind ->
+            "countdown"
+
+        DeathLinkKind ->
+            "deathLink"
+
+        DisconnectedKind ->
+            "disconnected"
+
+        GoaledKind ->
+            "goaled"
+
+        ItemCheatedKind ->
+            "itemCheated"
+
+        ItemHintedKind ->
+            "itemHinted"
+
+        ItemSentKind ->
+            "itemSent"
+
+        ItemUsageKind ->
+            "itemUsage"
+
+        LocalUnlockKind ->
+            "localUnlock"
+
+        ReleasedKind ->
+            "released"
+
+        ServerChatKind ->
+            "serverChat"
+
+        TagsUpdatedKind ->
+            "tagsUpdated"
+
+        TutorialKind ->
+            "tutorial"
+
+        UserCommandKind ->
+            "userCommand"
+
+
+messageKindHasRelevance : MessageKind -> Bool
+messageKindHasRelevance kind =
+    case kind of
+        CollectedKind ->
             True
 
+        ConnectedKind ->
+            True
+
+        DisconnectedKind ->
+            True
+
+        GoaledKind ->
+            True
+
+        ItemCheatedKind ->
+            True
+
+        ItemHintedKind ->
+            True
+
+        ItemSentKind ->
+            True
+
+        ReleasedKind ->
+            True
+
+        TagsUpdatedKind ->
+            True
+
+        AdminCommandKind ->
+            False
+
+        ChatKind ->
+            False
+
+        CountdownKind ->
+            False
+
+        DeathLinkKind ->
+            False
+
+        ItemUsageKind ->
+            False
+
+        LocalUnlockKind ->
+            False
+
+        ServerChatKind ->
+            False
+
+        TutorialKind ->
+            False
+
+        UserCommandKind ->
+            False
+
+
+messageKind : Message -> Maybe MessageKind
+messageKind message =
+    case message.extra of
+        AdminCommandMessage ->
+            Just AdminCommandKind
+
+        ChatMessage _ ->
+            Just ChatKind
+
+        CollectedMessage _ ->
+            Just CollectedKind
+
+        ConnectedMessage _ ->
+            Just ConnectedKind
+
+        CountdownMessage ->
+            Just CountdownKind
+
+        DisconnectedMessage _ ->
+            Just DisconnectedKind
+
+        GoaledMessage _ ->
+            Just GoaledKind
+
+        ItemCheatedMessage _ ->
+            Just ItemCheatedKind
+
+        ItemHintedMessage _ ->
+            Just ItemHintedKind
+
+        ItemSentMessage _ ->
+            Just ItemSentKind
+
+        LocalDeathLinkMessage ->
+            Just DeathLinkKind
+
+        LocalDisconnectedMessage ->
+            Just DisconnectedKind
+
+        LocalItemUsageMessage ->
+            Just ItemUsageKind
+
+        LocalUnlockMessage ->
+            Just LocalUnlockKind
+
+        ReleasedMessage _ ->
+            Just ReleasedKind
+
+        ServerChatMessage ->
+            Just ServerChatKind
+
+        TagsUpdatedMessage _ ->
+            Just TagsUpdatedKind
+
+        TutorialMessage ->
+            Just TutorialKind
+
+        UserCommandMessage ->
+            Just UserCommandKind
+
+
+messageKindVisibility : MessageFilter -> MessageKind -> MessageVisibility
+messageKindVisibility filter kind =
+    Dict.get (messageKindToString kind) filter
+        |> Maybe.withDefault ShowAllMessages
+
+
+isRelevantMessage : String -> Message -> Bool
+isRelevantMessage player message =
+    case message.extra of
         CollectedMessage messagePlayer ->
             messagePlayer.name == player
 
         ConnectedMessage messagePlayer ->
             messagePlayer.name == player
-
-        CountdownMessage ->
-            True
 
         DisconnectedMessage messagePlayer ->
             messagePlayer.name == player
@@ -5805,23 +6176,222 @@ showAsToast player message =
         ItemSentMessage item ->
             item.sender.name == player || item.receiver.name == player
 
-        LocalMessage ->
-            True
-
         ReleasedMessage messagePlayer ->
             messagePlayer.name == player
-
-        ServerChatMessage ->
-            True
 
         TagsUpdatedMessage messagePlayer ->
             messagePlayer.name == player
 
-        TutorialMessage ->
+        _ ->
+            True
+
+
+passesMessageFilter : String -> MessageFilter -> Message -> Bool
+passesMessageFilter player filter message =
+    case Maybe.map (messageKindVisibility filter) (messageKind message) of
+        Just HideMessages ->
             False
 
-        UserCommandMessage ->
-            False
+        Just ShowRelevantMessages ->
+            isRelevantMessage player message
+
+        _ ->
+            True
+
+
+messageKindExamples : String -> MessageKind -> List Message
+messageKindExamples player kind =
+    let
+        you : MessagePlayer
+        you =
+            { name = player, alias = player }
+
+        someoneElse : MessagePlayer
+        someoneElse =
+            { name = "SomeoneElse", alias = "SomeoneElse" }
+
+        anotherPlayer : MessagePlayer
+        anotherPlayer =
+            { name = "AnotherPlayer", alias = "AnotherPlayer" }
+
+        playerNode : MessagePlayer -> MessageNode
+        playerNode messagePlayer =
+            PlayerMessageNode messagePlayer.name messagePlayer.alias
+
+        itemExample : (MessageItem -> MessageExtra) -> List MessageNode -> MessagePlayer -> MessagePlayer -> Message
+        itemExample extra nodes sender receiver =
+            { nodes = nodes
+            , extra = extra { name = "Item", sender = sender, receiver = receiver }
+            }
+
+        itemSent : MessagePlayer -> MessagePlayer -> Int -> Message
+        itemSent sender receiver flags =
+            itemExample
+                ItemSentMessage
+                [ playerNode sender
+                , TextualMessageNode " sent "
+                , ItemMessageNode flags "Item"
+                , TextualMessageNode " to "
+                , playerNode receiver
+                , TextualMessageNode " ("
+                , LocationMessageNode "Location"
+                , TextualMessageNode ")"
+                ]
+                sender
+                receiver
+
+        itemCheated : MessagePlayer -> MessagePlayer -> Message
+        itemCheated sender receiver =
+            itemExample
+                ItemCheatedMessage
+                [ playerNode sender
+                , TextualMessageNode " cheated "
+                , ItemMessageNode 1 "Item"
+                , TextualMessageNode " to "
+                , playerNode receiver
+                ]
+                sender
+                receiver
+
+        itemHinted : MessagePlayer -> MessagePlayer -> Message
+        itemHinted sender receiver =
+            itemExample
+                ItemHintedMessage
+                [ TextualMessageNode "[Hint]: "
+                , playerNode receiver
+                , TextualMessageNode "'s "
+                , ItemMessageNode 1 "Item"
+                , TextualMessageNode " is at "
+                , LocationMessageNode "Location"
+                , TextualMessageNode " in "
+                , playerNode sender
+                , TextualMessageNode "'s World. (priority)"
+                ]
+                sender
+                receiver
+
+        playerEvent : (MessagePlayer -> MessageExtra) -> String -> MessagePlayer -> Message
+        playerEvent extra text messagePlayer =
+            { nodes = [ playerNode messagePlayer, TextualMessageNode text ]
+            , extra = extra messagePlayer
+            }
+
+        plain : MessageExtra -> String -> List Message
+        plain extra text =
+            [ { nodes = [ TextualMessageNode text ], extra = extra } ]
+    in
+    case kind of
+        AdminCommandKind ->
+            plain AdminCommandMessage "[Admin]: Command executed."
+
+        ChatKind ->
+            [ { nodes = [ TextualMessageNode "SomeoneElse: Hello everyone!" ]
+              , extra = ChatMessage someoneElse
+              }
+            ]
+
+        CollectedKind ->
+            [ playerEvent CollectedMessage " collected their items." you
+            , playerEvent CollectedMessage " collected their items." someoneElse
+            ]
+
+        ConnectedKind ->
+            [ playerEvent ConnectedMessage " joined the game." you
+            , playerEvent ConnectedMessage " joined the game." someoneElse
+            ]
+
+        CountdownKind ->
+            plain CountdownMessage "[Server]: Starting in 10 seconds."
+
+        DeathLinkKind ->
+            [ { nodes =
+                    [ TextualMessageNode "Death Link triggered by "
+                    , PlayerMessageNode someoneElse.name someoneElse.alias
+                    , TextualMessageNode ": Tripped on a rock."
+                    ]
+              , extra = LocalDeathLinkMessage
+              }
+            ]
+
+        DisconnectedKind ->
+            [ { nodes = [ TextualMessageNode "Disconnected from server." ]
+              , extra = LocalDisconnectedMessage
+              }
+            , playerEvent DisconnectedMessage " left the game." someoneElse
+            ]
+
+        GoaledKind ->
+            [ playerEvent GoaledMessage " completed their goal." you
+            , playerEvent GoaledMessage " completed their goal." someoneElse
+            ]
+
+        ItemCheatedKind ->
+            [ itemCheated someoneElse you
+            , itemCheated someoneElse anotherPlayer
+            ]
+
+        ItemHintedKind ->
+            [ itemHinted someoneElse you
+            , itemHinted someoneElse anotherPlayer
+            ]
+
+        ItemSentKind ->
+            [ itemSent someoneElse you 1
+            , itemSent you someoneElse 0
+            , itemSent someoneElse anotherPlayer 2
+            ]
+
+        ItemUsageKind ->
+            [ { nodes = [ TextualMessageNode "Used Solve Selected Cell item at Cell A1" ]
+              , extra = LocalItemUsageMessage
+              }
+            , { nodes = [ TextualMessageNode "Solve Selected Cell item at Cell A1 could not be used because the cell is already solved." ]
+              , extra = LocalItemUsageMessage
+              }
+            ]
+
+        LocalUnlockKind ->
+            [ { nodes = [ TextualMessageNode "Unlocked Block A1" ]
+              , extra = LocalUnlockMessage
+              }
+            , { nodes = [ TextualMessageNode "Unlocked a Solve Selected Cell." ]
+              , extra = LocalUnlockMessage
+              }
+            ]
+
+        ReleasedKind ->
+            [ playerEvent ReleasedMessage " released their remaining items." you
+            , playerEvent ReleasedMessage " released their remaining items." someoneElse
+            ]
+
+        ServerChatKind ->
+            plain ServerChatMessage "[Server]: Server announcement."
+
+        TagsUpdatedKind ->
+            [ playerEvent TagsUpdatedMessage " has changed their tags." you
+            , playerEvent TagsUpdatedMessage " has changed their tags." someoneElse
+            ]
+
+        TutorialKind ->
+            plain TutorialMessage "Type !help for a list of commands."
+
+        UserCommandKind ->
+            plain UserCommandMessage "!hint Item"
+
+
+itemColorName : Int -> String
+itemColorName flags =
+    if Bitwise.and flags 1 /= 0 then
+        "plum"
+
+    else if Bitwise.and flags 2 /= 0 then
+        "slateblue"
+
+    else if Bitwise.and flags 4 /= 0 then
+        "salmon"
+
+    else
+        "cyan"
 
 
 maxMessages : Int
@@ -7642,6 +8212,7 @@ view model =
                 [ viewBoard model
                 , viewInfoPanel model
                 , Html.Extra.viewIf model.showKeybindingsMenu (viewKeybindingsOverlay model)
+                , Html.Extra.viewIf model.showMessageFilterMenu (viewMessageFilterOverlay model)
                 , viewColorScheme model
                 ]
 
@@ -9959,14 +10530,22 @@ viewInfoPanelMessages model =
         , Html.div
             [ HA.class "column gap-m"
             ]
-            [ Html.div
+            [ Html.button
+                [ HA.class "button"
+                , HE.onClick ToggleMessageFilterMenuPressed
+                ]
+                [ Html.text "Filter messages" ]
+            , Html.div
                 [ HA.style "max-height" "400px"
                 , HA.style "overflow-y" "auto"
                 , HA.style "display" "flex"
                 , HA.style "flex-direction" "column-reverse"
                 , HA.class "gap-m"
                 ]
-                (List.map viewMessage model.messages)
+                (model.messages
+                    |> List.filter (passesMessageFilter model.player model.messageFilter)
+                    |> List.map (viewMessage model.player)
+                )
             , Html.Extra.viewIf
                 (not model.gameIsLocal)
                 (Html.form
@@ -10246,34 +10825,230 @@ viewReward model id area =
                 ]
 
 
-viewMessage : Message -> Html Msg
-viewMessage message =
+messageKindLabel : MessageKind -> String
+messageKindLabel kind =
+    case kind of
+        AdminCommandKind ->
+            "Admin command results"
+
+        ChatKind ->
+            "Chat"
+
+        CollectedKind ->
+            "Collected"
+
+        ConnectedKind ->
+            "Connected"
+
+        CountdownKind ->
+            "Countdown"
+
+        DeathLinkKind ->
+            "Death Link"
+
+        DisconnectedKind ->
+            "Disconnected"
+
+        GoaledKind ->
+            "Goal completed"
+
+        ItemCheatedKind ->
+            "Item cheated"
+
+        ItemHintedKind ->
+            "Item hinted"
+
+        ItemSentKind ->
+            "Item sent"
+
+        ItemUsageKind ->
+            "Item usage"
+
+        LocalUnlockKind ->
+            "Local play unlocks"
+
+        ReleasedKind ->
+            "Released"
+
+        ServerChatKind ->
+            "Server announcements"
+
+        TagsUpdatedKind ->
+            "Tags updated"
+
+        TutorialKind ->
+            "Tutorial"
+
+        UserCommandKind ->
+            "Command results"
+
+
+viewMessageFilterOverlay : Model -> Html Msg
+viewMessageFilterOverlay model =
+    let
+        examplePlayer : String
+        examplePlayer =
+            if model.gameIsLocal || String.isEmpty model.player then
+                "You"
+
+            else
+                model.player
+    in
+    Html.div
+        [ HA.class "overlay"
+        , HE.onClick ToggleMessageFilterMenuPressed
+        ]
+        [ Html.div
+            [ HA.class "main-menu-panel message-filter-panel"
+            , HE.stopPropagationOn "click" (Decode.succeed ( NoOp, True ))
+            ]
+            [ Html.h2
+                []
+                [ Html.text "Message filter" ]
+            , Html.p
+                [ HA.class "message-filter-instructions"
+                ]
+                [ Html.text "Choose what to show for each kind of message. \"Involving me\" shows only messages that involve you." ]
+            , Html.div
+                [ HA.class "row gap-m"
+                ]
+                [ Html.button
+                    [ HA.class "button"
+                    , HE.onClick (MessageFilterChanged defaultMessageFilter)
+                    ]
+                    [ Html.text "Show everything" ]
+                , Html.button
+                    [ HA.class "button"
+                    , HE.onClick (MessageFilterChanged (relevantOnlyMessageFilter model.messageFilter))
+                    ]
+                    [ Html.text "Only involving me" ]
+                , Html.button
+                    [ HA.class "button"
+                    , HE.onClick (MessageFilterChanged hideAllMessageFilter)
+                    ]
+                    [ Html.text "Hide everything" ]
+                ]
+            , Html.div
+                [ HA.class "message-filter-list"
+                ]
+                (List.map (viewMessageFilterKind examplePlayer model.messageFilter) allMessageKinds)
+            , Html.button
+                [ HA.class "button"
+                , HA.style "align-self" "flex-end"
+                , HE.onClick ToggleMessageFilterMenuPressed
+                ]
+                [ Html.text "Close" ]
+            ]
+        ]
+
+
+viewMessageFilterKind : String -> MessageFilter -> MessageKind -> Html Msg
+viewMessageFilterKind player filter kind =
+    let
+        visibility : MessageVisibility
+        visibility =
+            messageKindVisibility filter kind
+
+        option : MessageVisibility -> String -> Html Msg
+        option optionVisibility label =
+            Html.option
+                [ HA.value (messageVisibilityToString optionVisibility)
+                , HA.selected (visibility == optionVisibility)
+                ]
+                [ Html.text label ]
+    in
+    Html.div
+        [ HA.class "message-filter-kind"
+        ]
+        [ Html.label
+            [ HA.class "row gap-m"
+            , HA.style "justify-content" "space-between"
+            , HA.style "align-items" "center"
+            ]
+            [ Html.strong
+                []
+                [ Html.text (messageKindLabel kind) ]
+            , Html.select
+                [ HE.onInput
+                    (\value ->
+                        case messageVisibilityFromString value of
+                            Just newVisibility ->
+                                MessageFilterChanged
+                                    (Dict.insert (messageKindToString kind) newVisibility filter)
+
+                            Nothing ->
+                                NoOp
+                    )
+                ]
+                (Maybe.Extra.values
+                    [ Just (option ShowAllMessages "Show")
+                    , if messageKindHasRelevance kind then
+                        Just (option ShowRelevantMessages "Involving me")
+
+                      else
+                        Nothing
+                    , Just (option HideMessages "Hide")
+                    ]
+                )
+            ]
+        , Html.div
+            [ HA.class "column"
+            ]
+            (List.map
+                (\example ->
+                    Html.div
+                        [ HAE.attributeIf
+                            (not (passesMessageFilter player filter example))
+                            (HA.class "message-filtered-out")
+                        ]
+                        [ viewMessage player example ]
+                )
+                (messageKindExamples player kind)
+            )
+        ]
+
+
+viewMessage : String -> Message -> Html Msg
+viewMessage player message =
     Html.div
         [ HA.style "white-space-collapse" "preserve" ]
         (List.map
             (\node ->
                 case node of
-                    ItemMessageNode item ->
-                        -- TODO: Color the item based on its class
+                    ItemMessageNode flags item ->
                         Html.span
-                            []
+                            [ HA.class ("msg-" ++ itemColorName flags) ]
                             [ Html.text item ]
 
                     LocationMessageNode location ->
                         Html.span
-                            []
+                            [ HA.class "msg-green" ]
                             [ Html.text location ]
 
                     ColorMessageNode color text ->
-                        Html.text text
+                        Html.span
+                            [ HA.class
+                                (String.split ";" color
+                                    |> List.map ((++) "msg-")
+                                    |> String.join " "
+                                )
+                            ]
+                            [ Html.text text ]
 
                     TextualMessageNode text ->
                         Html.text text
 
-                    PlayerMessageNode player ->
+                    PlayerMessageNode name text ->
                         Html.span
-                            []
-                            [ Html.text player ]
+                            [ HA.class
+                                (if name == player then
+                                    "msg-magenta"
+
+                                 else
+                                    "msg-yellow"
+                                )
+                            ]
+                            [ Html.text text ]
             )
             message.nodes
         )
@@ -10297,7 +11072,7 @@ viewToastMessages model =
                             , ( "toast-message-fading", message.timer == 1 )
                             ]
                         ]
-                        [ viewMessage message.message ]
+                        [ viewMessage model.player message.message ]
                     )
                 )
                 model.toastMessages

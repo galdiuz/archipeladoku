@@ -134,6 +134,38 @@ h1, h2, h3, p {
     max-height: 80vh;
 }
 
+.message-filter-panel {
+    width: 600px;
+    max-width: 90vw;
+    max-height: 80vh;
+}
+
+.message-filter-instructions {
+    margin: 0;
+}
+
+.message-filter-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-m);
+    overflow-y: auto;
+}
+
+.message-filter-kind {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-s);
+}
+
+.message-filtered-out {
+    opacity: 0.5;
+    text-decoration: line-through;
+}
+
+.message-filtered-out * {
+    color: light-dark(hsl(0 0 45), hsl(0 0 60)) !important;
+}
+
 .keybindings-instructions {
     margin: 0;
 }
@@ -1033,3 +1065,18 @@ archipeladoku-board {
         light-dark(hsl(var(--val-16-hue) 60 calc(var(--val-16-lightness-light) - 20%)), hsl(var(--val-16-hue) 60 calc(var(--val-16-lightness-dark) - 5%)))
     );
 }
+
+.msg-black { color: light-dark(#000000, #8a8a8a); }
+.msg-red { color: light-dark(#b00000, #ee0000); }
+.msg-green { color: light-dark(#007a3d, #00ff7f); }
+.msg-yellow { color: light-dark(#7a6a00, #fafad2); }
+.msg-blue { color: light-dark(#2a56b0, #6495ed); }
+.msg-magenta { color: light-dark(#b000b0, #ee00ee); }
+.msg-cyan { color: light-dark(#007a7a, #00eeee); }
+.msg-slateblue { color: light-dark(#3b55b0, #6d8be8); }
+.msg-plum { color: light-dark(#6a4bc0, #af99ef); }
+.msg-salmon { color: light-dark(#c0392b, #fa8072); }
+.msg-white { color: light-dark(#444444, #ffffff); }
+.msg-orange { color: light-dark(#b85400, #ff7700); }
+.msg-bold { font-weight: bold; }
+.msg-underline { text-decoration: underline; }

@@ -12,8 +12,7 @@
   },
   "scripts": {
     "dev": "vite --port 8003",
-    "build": "vite build && npm run build:offline && cp dist-offline/index.html dist/archipeladoku-offline.html",
-    "build:offline": "vite build --mode offline",
+    "build": "vite build",
     "check": "tsc --noEmit --watch"
   }
 }

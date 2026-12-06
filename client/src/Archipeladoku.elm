@@ -5838,7 +5838,7 @@ connectionErrorMessage model kind =
             "Could not reach the server at \"" ++ model.host ++ "\". Check the address and that the server is running."
 
         "InsecureContent" ->
-            "Your browser blocks this website from connecting to servers that aren't set up for secure connections, such as most servers at an IP address. Use the offline version of the client instead, see \"How do I connect to a server at an IP address?\" in About / FAQ."
+            "Your browser blocks this website from connecting to servers that aren't set up for secure connections, such as most servers at an IP address. Download the client instead, see \"How do I connect to a server at an IP address?\" in About / FAQ."
 
         "Storage" ->
             "Could not load saved game data from the browser."
@@ -9568,14 +9568,14 @@ viewMenuAbout =
                     [ Html.text "How do I connect to a server at an IP address?" ]
                 , Html.p
                     []
-                    [ Html.text "Web browsers block this website from connecting to servers that aren't set up for secure connections. Servers on archipelago.gg are fine, but servers hosted by players at an IP address usually aren't. To play on one of those, download the "
+                    [ Html.text "Web browsers block websites from connecting to servers that aren't set up for secure connections. Servers on archipelago.gg are fine, but servers hosted at an IP address usually aren't. To play on one of those, "
                     , Html.a
-                        [ HA.href "archipeladoku-offline.html"
-                        , HA.download "archipeladoku-offline.html"
+                        [ HA.href "index.html"
+                        , HA.download "archipeladoku.html"
                         ]
-                        [ Html.text "offline version of the client"
+                        [ Html.text "download the client"
                         ]
-                    , Html.text " and open it from your computer instead."
+                    , Html.text " and open it in a browser instead."
                     ]
                 ]
             , Html.div

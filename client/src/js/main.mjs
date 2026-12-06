@@ -1,7 +1,7 @@
 import * as Archipelago from 'archipelago.js'
 import * as IDB from 'idb-keyval'
 import { Elm } from '../Archipeladoku.elm'
-import Worker from './worker.mjs?worker'
+import Worker from './worker.mjs?worker&inline'
 import './archipeladoku-board.ts'
 
 const store = IDB.createStore('archipeladoku', 'saves');
@@ -19,7 +19,7 @@ let app = Elm.Archipeladoku.init({
     }
 })
 window.app = app // For debugging purposes
-let worker = new Worker(Worker)
+let worker = new Worker()
 
 worker.onmessage = function(event) {
     switch(event.data.type) {
@@ -117,6 +117,20 @@ app.ports.clearSavedGames?.subscribe(() => {
     IDB.clear(store)
 })
 
+function isInsecureContentError(error) {
+    let current = error
+
+    while (current) {
+        if (current.name === 'SecurityError' || /insecure websocket/i.test(current.message ?? '')) {
+            return true
+        }
+
+        current = current.cause
+    }
+
+    return false
+}
+
 let loginAttempt = 0
 let loginPending = false
 
@@ -178,6 +192,8 @@ app.ports.connect?.subscribe(data => {
 
             if (error instanceof Archipelago.LoginError) {
                 app.ports.receiveConnectionError.send(error.errors[0] ?? 'Unknown')
+            } else if (isInsecureContentError(error)) {
+                app.ports.receiveConnectionError.send('InsecureContent')
             } else {
                 app.ports.receiveConnectionError.send('Unreachable')
             }

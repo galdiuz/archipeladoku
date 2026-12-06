@@ -5837,6 +5837,9 @@ connectionErrorMessage model kind =
         "Unreachable" ->
             "Could not reach the server at \"" ++ model.host ++ "\". Check the address and that the server is running."
 
+        "InsecureContent" ->
+            "Your browser blocks this website from connecting to servers that aren't set up for secure connections, such as most servers at an IP address. Use the offline version of the client instead, see \"How do I connect to a server at an IP address?\" in About / FAQ."
+
         "Storage" ->
             "Could not load saved game data from the browser."
 
@@ -9555,6 +9558,24 @@ viewMenuAbout =
                 , Html.p
                     []
                     [ Html.text "In general it's recommended to not worry too much about the number of Nothing items. If you put pre-fill at 100% it keeps them out of the multiworld item pool, letting you treat them as unused locations."
+                    ]
+                ]
+            , Html.div
+                [ HA.class "column gap-s"
+                ]
+                [ Html.h3
+                    []
+                    [ Html.text "How do I connect to a server at an IP address?" ]
+                , Html.p
+                    []
+                    [ Html.text "Web browsers block this website from connecting to servers that aren't set up for secure connections. Servers on archipelago.gg are fine, but servers hosted by players at an IP address usually aren't. To play on one of those, download the "
+                    , Html.a
+                        [ HA.href "archipeladoku-offline.html"
+                        , HA.download "archipeladoku-offline.html"
+                        ]
+                        [ Html.text "offline version of the client"
+                        ]
+                    , Html.text " and open it from your computer instead."
                     ]
                 ]
             , Html.div

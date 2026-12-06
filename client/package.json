@@ -7,11 +7,13 @@
     "elm": "^0.19.1-6",
     "typescript": "^5.9.3",
     "vite": "^7.2.6",
-    "vite-plugin-elm": "^3.0.1"
+    "vite-plugin-elm": "^3.0.1",
+    "vite-plugin-singlefile": "^2.3.4"
   },
   "scripts": {
     "dev": "vite --port 8003",
-    "build": "vite build",
+    "build": "vite build && npm run build:offline && cp dist-offline/index.html dist/archipeladoku-offline.html",
+    "build:offline": "vite build --mode offline",
     "check": "tsc --noEmit --watch"
   }
 }

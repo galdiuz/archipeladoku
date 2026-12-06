@@ -831,7 +831,7 @@ update msg model =
                 , deathLinkTriggers = model.deathLinkTriggers + 1
                 , undoStack = []
               }
-                |> addMessageIf LocalDeathLinkMessage True nodes
+                |> addMessageIf True LocalDeathLinkMessage nodes
             , Cmd.none
             )
                 |> andThen (updateState True)
@@ -1165,8 +1165,8 @@ update msg model =
                             model.gameState
               }
                 |> addTextMessageIf
-                    LocalDisconnectedMessage
                     (not status && model.gameState == Playing)
+                    LocalDisconnectedMessage
                     "Disconnected from server."
             , Cmd.none
             )
@@ -1770,27 +1770,28 @@ update msg model =
                         , removeRandomCandidateUsed = model.removeRandomCandidateUsed + 1
                         , seed = newSeed
                       }
-                        |> addTextMessageIf
-                            LocalItemUsageMessage
+                        |> addMessageIf
                             True
-                            (String.concat
-                                [ "Used Remove Random Candidate item to remove candidate "
-                                , numberToString { model | emojiTrapTimer = 0 } number
-                                , " from Cell "
-                                , rowToLabel (Tuple.first cell)
-                                , String.fromInt (Tuple.second cell)
-                                ]
-                            )
+                            LocalItemUsageMessage
+                            [ TextualMessageNode "Used "
+                            , removeRandomCandidateNode
+                            , TextualMessageNode " item to remove candidate "
+                            , TextualMessageNode (numberToString { model | emojiTrapTimer = 0 } number)
+                            , TextualMessageNode " from "
+                            , cellLocationNode cell
+                            ]
                     , Cmd.none
                     )
                         |> andThen (updateState True)
 
                 ( Nothing, True ) ->
                     ( model
-                        |> addTextMessageIf
-                            LocalItemUsageMessage
+                        |> addMessageIf
                             True
-                            "Remove Random Candidate item could not be used because there are no valid candidates to remove in the selected board."
+                            LocalItemUsageMessage
+                            [ removeRandomCandidateNode
+                            , TextualMessageNode " item could not be used because there are no valid candidates to remove in the selected board."
+                            ]
                     , Cmd.none
                     )
 
@@ -2079,25 +2080,26 @@ update msg model =
                         , seed = newSeed
                         , solveRandomCellUsed = model.solveRandomCellUsed + 1
                       }
-                        |> addTextMessageIf
-                            LocalItemUsageMessage
+                        |> addMessageIf
                             True
-                            (String.concat
-                                [ "Used Solve Random Cell item at Cell "
-                                , rowToLabel (Tuple.first targetCell)
-                                , String.fromInt (Tuple.second targetCell)
-                                ]
-                            )
+                            LocalItemUsageMessage
+                            [ TextualMessageNode "Used "
+                            , solveRandomCellNode
+                            , TextualMessageNode " item at "
+                            , cellLocationNode targetCell
+                            ]
                     , Cmd.none
                     )
                         |> andThen (updateState True)
 
                 ( Nothing, True ) ->
                     ( model
-                        |> addTextMessageIf
-                            LocalItemUsageMessage
+                        |> addMessageIf
                             True
-                            "Solve Random Cell item could not be used because there are no unsolved visible cells in the selected board."
+                            LocalItemUsageMessage
+                            [ solveRandomCellNode
+                            , TextualMessageNode " item could not be used because there are no unsolved visible cells in the selected board."
+                            ]
                     , Cmd.none
                     )
 
@@ -2140,31 +2142,27 @@ update msg model =
                 ( model, Cmd.none )
 
             else if not (Set.member model.selectedCell model.visibleCells) then
-                ( addTextMessageIf
-                    LocalItemUsageMessage
+                ( addMessageIf
                     True
-                    (String.concat
-                        [ "Solve Selected Cell item at Cell "
-                        , rowToLabel (Tuple.first model.selectedCell)
-                        , String.fromInt (Tuple.second model.selectedCell)
-                        , " could not be used because the cell isn't unlocked."
-                        ]
-                    )
+                    LocalItemUsageMessage
+                    [ solveSelectedCellNode
+                    , TextualMessageNode " item at "
+                    , cellLocationNode model.selectedCell
+                    , TextualMessageNode " could not be used because the cell isn't unlocked."
+                    ]
                     model
                 , Cmd.none
                 )
 
             else if Set.member model.selectedCell model.givens then
-                ( addTextMessageIf
-                    LocalItemUsageMessage
+                ( addMessageIf
                     True
-                    (String.concat
-                        [ "Solve Selected Cell item at Cell "
-                        , rowToLabel (Tuple.first model.selectedCell)
-                        , String.fromInt (Tuple.second model.selectedCell)
-                        , " could not be used because the cell is already solved."
-                        ]
-                    )
+                    LocalItemUsageMessage
+                    [ solveSelectedCellNode
+                    , TextualMessageNode " item at "
+                    , cellLocationNode model.selectedCell
+                    , TextualMessageNode " could not be used because the cell is already solved."
+                    ]
                     model
                 , Cmd.none
                 )
@@ -2176,15 +2174,14 @@ update msg model =
                     , pendingCellChanges = Set.insert model.selectedCell model.pendingCellChanges
                     , solveSelectedCellUsed = model.solveSelectedCellUsed + 1
                   }
-                    |> addTextMessageIf
-                        LocalItemUsageMessage
+                    |> addMessageIf
                         True
-                        (String.concat
-                            [ "Used Solve Selected Cell item at Cell "
-                            , rowToLabel (Tuple.first model.selectedCell)
-                            , String.fromInt (Tuple.second model.selectedCell)
-                            ]
-                        )
+                        LocalItemUsageMessage
+                        [ TextualMessageNode "Used "
+                        , solveSelectedCellNode
+                        , TextualMessageNode " item at "
+                        , cellLocationNode model.selectedCell
+                        ]
                 , Cmd.none
                 )
                     |> andThen (updateState True)
@@ -5147,15 +5144,12 @@ unlockBlock triggerAnimations block model =
         , visibleCells = newVisibleCells
       }
         |> autoFillCandidatesOnUnlock (Set.diff blockCells model.visibleCells)
-        |> addTextMessageIf
-            LocalUnlockMessage
+        |> addMessageIf
             model.gameIsLocal
-            (String.concat
-                [ "Unlocked Block "
-                , rowToLabel (Tuple.first block)
-                , String.fromInt (Tuple.second block)
-                ]
-            )
+            LocalUnlockMessage
+            [ TextualMessageNode "Unlocked "
+            , blockItemNode block
+            ]
     , if triggerAnimations && model.animationsEnabled then
         triggerAnimation
             (Set.diff blockCells model.visibleCells
@@ -5339,39 +5333,57 @@ updateStateItem triggerAnimations item model =
 
         SolveSelectedCell ->
             ( { model | solveSelectedCellReceived = model.solveSelectedCellReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Solve Selected Cell."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked a ", solveSelectedCellNode, TextualMessageNode "." ]
             , Cmd.none
             )
 
         SolveRandomCell ->
             ( { model | solveRandomCellReceived = model.solveRandomCellReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Solve Random Cell."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked a ", solveRandomCellNode, TextualMessageNode "." ]
             , Cmd.none
             )
 
         RemoveRandomCandidate ->
             ( { model | removeRandomCandidateReceived = model.removeRandomCandidateReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Remove Random Candidate."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked a ", removeRandomCandidateNode, TextualMessageNode "." ]
             , Cmd.none
             )
 
         DiscoTrap ->
             ( { model | discoTrapReceived = model.discoTrapReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Disco Trap."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked a ", ItemMessageNode 4 "Disco Trap", TextualMessageNode "." ]
             , Cmd.none
             )
                 |> andThenIf (model.discoTrapReceived >= model.discoTrapTriggers) (triggerOrDefer triggerDiscoTrap)
 
         EmojiTrap ->
             ( { model | emojiTrapReceived = model.emojiTrapReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked an Emoji Trap."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked an ", ItemMessageNode 4 "Emoji Trap", TextualMessageNode "." ]
             , Cmd.none
             )
                 |> andThenIf (model.emojiTrapReceived >= model.emojiTrapTriggers) (triggerOrDefer triggerEmojiTrap)
 
         TunnelVisionTrap ->
             ( { model | tunnelVisionTrapReceived = model.tunnelVisionTrapReceived + 1 }
-                |> addTextMessageIf LocalUnlockMessage model.gameIsLocal "Unlocked a Tunnel Vision Trap."
+                |> addMessageIf
+                    model.gameIsLocal
+                    LocalUnlockMessage
+                    [ TextualMessageNode "Unlocked a ", ItemMessageNode 4 "Tunnel Vision Trap", TextualMessageNode "." ]
             , Cmd.none
             )
                 |> andThenIf (model.tunnelVisionTrapReceived >= model.tunnelVisionTrapTriggers) (triggerOrDefer triggerTunnelVisionTrap)
@@ -5679,6 +5691,11 @@ numberToString model number =
             |> String.fromChar
 
 
+cellLabel : ( Int, Int ) -> String
+cellLabel ( row, col ) =
+    rowToLabel row ++ String.fromInt col
+
+
 rowToLabel : Int -> String
 rowToLabel row =
     rowToLabelHelper row ""
@@ -5888,13 +5905,13 @@ addMessage message model =
     }
 
 
-addTextMessageIf : MessageExtra -> Bool -> String -> Model -> Model
-addTextMessageIf extra condition text =
-    addMessageIf extra condition [ TextualMessageNode text ]
+addTextMessageIf : Bool -> MessageExtra -> String -> Model -> Model
+addTextMessageIf condition extra text =
+    addMessageIf condition extra [ TextualMessageNode text ]
 
 
-addMessageIf : MessageExtra -> Bool -> List MessageNode -> Model -> Model
-addMessageIf extra condition nodes =
+addMessageIf : Bool -> MessageExtra -> List MessageNode -> Model -> Model
+addMessageIf condition extra nodes =
     if condition then
         addMessage
             { nodes = nodes
@@ -5903,6 +5920,31 @@ addMessageIf extra condition nodes =
 
     else
         identity
+
+
+cellLocationNode : ( Int, Int ) -> MessageNode
+cellLocationNode cell =
+    LocationMessageNode ("Cell " ++ cellLabel cell)
+
+
+blockItemNode : ( Int, Int ) -> MessageNode
+blockItemNode block =
+    ItemMessageNode 1 ("Block " ++ cellLabel block)
+
+
+solveSelectedCellNode : MessageNode
+solveSelectedCellNode =
+    ItemMessageNode 2 "Solve Selected Cell"
+
+
+solveRandomCellNode : MessageNode
+solveRandomCellNode =
+    ItemMessageNode 0 "Solve Random Cell"
+
+
+removeRandomCandidateNode : MessageNode
+removeRandomCandidateNode =
+    ItemMessageNode 0 "Remove Random Candidate"
 
 
 showAsToast : String -> Message -> Bool
@@ -5974,12 +6016,12 @@ messageVisibilityFromString string =
 allMessageKinds : List MessageKind
 allMessageKinds =
     [ ItemSentKind
-    , ItemCheatedKind
     , ItemHintedKind
-    , CollectedKind
+    , ItemCheatedKind
     , ConnectedKind
     , DisconnectedKind
     , GoaledKind
+    , CollectedKind
     , ReleasedKind
     , TagsUpdatedKind
     , DeathLinkKind
@@ -6265,18 +6307,13 @@ messageKindExamples player kind =
                 sender
                 receiver
 
-        itemCheated : MessagePlayer -> MessagePlayer -> Message
-        itemCheated sender receiver =
+        itemCheated : MessagePlayer -> Message
+        itemCheated messagePlayer =
             itemExample
                 ItemCheatedMessage
-                [ playerNode sender
-                , TextualMessageNode " cheated "
-                , ItemMessageNode 1 "Item"
-                , TextualMessageNode " to "
-                , playerNode receiver
-                ]
-                sender
-                receiver
+                [ TextualMessageNode ("Cheat console: sending \"Item\" to " ++ messagePlayer.alias) ]
+                messagePlayer
+                messagePlayer
 
         itemHinted : MessagePlayer -> MessagePlayer -> Message
         itemHinted sender receiver =
@@ -6295,11 +6332,29 @@ messageKindExamples player kind =
                 sender
                 receiver
 
+        withTeam : MessagePlayer -> String
+        withTeam messagePlayer =
+            messagePlayer.name ++ " (Team #1)"
+
         playerEvent : (MessagePlayer -> MessageExtra) -> String -> MessagePlayer -> Message
         playerEvent extra text messagePlayer =
-            { nodes = [ playerNode messagePlayer, TextualMessageNode text ]
+            { nodes = [ TextualMessageNode text ]
             , extra = extra messagePlayer
             }
+
+        itemFound : MessagePlayer -> Message
+        itemFound messagePlayer =
+            itemExample
+                ItemSentMessage
+                [ playerNode messagePlayer
+                , TextualMessageNode " found their "
+                , ItemMessageNode 1 "Item"
+                , TextualMessageNode " ("
+                , LocationMessageNode "Location"
+                , TextualMessageNode ")"
+                ]
+                messagePlayer
+                messagePlayer
 
         plain : MessageExtra -> String -> List Message
         plain extra text =
@@ -6307,26 +6362,33 @@ messageKindExamples player kind =
     in
     case kind of
         AdminCommandKind ->
-            plain AdminCommandMessage "[Admin]: Command executed."
+            plain AdminCommandMessage "Game saved"
 
         ChatKind ->
-            [ { nodes = [ TextualMessageNode "SomeoneElse: Hello everyone!" ]
+            [ { nodes = [ TextualMessageNode (you.name ++ ": Hello everyone!") ]
+              , extra = ChatMessage you
+              }
+            , { nodes = [ TextualMessageNode (someoneElse.name ++ ": Hello!" ) ]
               , extra = ChatMessage someoneElse
               }
             ]
 
         CollectedKind ->
-            [ playerEvent CollectedMessage " collected their items." you
-            , playerEvent CollectedMessage " collected their items." someoneElse
+            [ playerEvent CollectedMessage (withTeam you ++ " has collected their items from other worlds.") you
+            , playerEvent CollectedMessage (withTeam someoneElse ++ " has collected their items from other worlds.") someoneElse
             ]
 
         ConnectedKind ->
-            [ playerEvent ConnectedMessage " joined the game." you
-            , playerEvent ConnectedMessage " joined the game." someoneElse
+            [ playerEvent ConnectedMessage (withTeam you ++ " playing Archipeladoku has joined. Client(0.6.2), [].") you
+            , playerEvent ConnectedMessage (withTeam someoneElse ++ " playing Archipeladoku has joined. Client(0.6.2), [].") someoneElse
             ]
 
         CountdownKind ->
-            plain CountdownMessage "[Server]: Starting in 10 seconds."
+            List.concat
+                [ plain CountdownMessage "[Server]: Starting countdown of 10s"
+                , plain CountdownMessage "[Server]: 3"
+                , plain CountdownMessage "[Server]: GO"
+                ]
 
         DeathLinkKind ->
             [ { nodes =
@@ -6342,17 +6404,17 @@ messageKindExamples player kind =
             [ { nodes = [ TextualMessageNode "Disconnected from server." ]
               , extra = LocalDisconnectedMessage
               }
-            , playerEvent DisconnectedMessage " left the game." someoneElse
+            , playerEvent DisconnectedMessage (withTeam someoneElse ++ " has left the game. Client(0.6.2), [].") someoneElse
             ]
 
         GoaledKind ->
-            [ playerEvent GoaledMessage " completed their goal." you
-            , playerEvent GoaledMessage " completed their goal." someoneElse
+            [ playerEvent GoaledMessage (withTeam you ++ " has completed their goal.") you
+            , playerEvent GoaledMessage (withTeam someoneElse ++ " has completed their goal.") someoneElse
             ]
 
         ItemCheatedKind ->
-            [ itemCheated someoneElse you
-            , itemCheated someoneElse anotherPlayer
+            [ itemCheated you
+            , itemCheated someoneElse
             ]
 
         ItemHintedKind ->
@@ -6362,46 +6424,122 @@ messageKindExamples player kind =
 
         ItemSentKind ->
             [ itemSent someoneElse you 1
+            , itemFound you
             , itemSent you someoneElse 0
             , itemSent someoneElse anotherPlayer 2
             ]
 
         ItemUsageKind ->
-            [ { nodes = [ TextualMessageNode "Used Solve Selected Cell item at Cell A1" ]
+            [ { nodes =
+                    [ TextualMessageNode "Used "
+                    , solveSelectedCellNode
+                    , TextualMessageNode " item at "
+                    , cellLocationNode ( 1, 1 )
+                    ]
               , extra = LocalItemUsageMessage
               }
-            , { nodes = [ TextualMessageNode "Solve Selected Cell item at Cell A1 could not be used because the cell is already solved." ]
+            , { nodes =
+                    [ solveSelectedCellNode
+                    , TextualMessageNode " item at "
+                    , cellLocationNode ( 1, 1 )
+                    , TextualMessageNode " could not be used because the cell is already solved."
+                    ]
               , extra = LocalItemUsageMessage
               }
             ]
 
         LocalUnlockKind ->
-            [ { nodes = [ TextualMessageNode "Unlocked Block A1" ]
+            [ { nodes =
+                    [ TextualMessageNode "Unlocked "
+                    , blockItemNode ( 1, 1 )
+                    ]
               , extra = LocalUnlockMessage
               }
-            , { nodes = [ TextualMessageNode "Unlocked a Solve Selected Cell." ]
+            , { nodes =
+                    [ TextualMessageNode "Unlocked a "
+                    , solveSelectedCellNode
+                    , TextualMessageNode "."
+                    ]
               , extra = LocalUnlockMessage
               }
             ]
 
         ReleasedKind ->
-            [ playerEvent ReleasedMessage " released their remaining items." you
-            , playerEvent ReleasedMessage " released their remaining items." someoneElse
+            [ playerEvent ReleasedMessage (withTeam you ++ " has released all remaining items from their world.") you
+            , playerEvent ReleasedMessage (withTeam someoneElse ++ " has released all remaining items from their world.") someoneElse
             ]
 
         ServerChatKind ->
             plain ServerChatMessage "[Server]: Server announcement."
 
         TagsUpdatedKind ->
-            [ playerEvent TagsUpdatedMessage " has changed their tags." you
-            , playerEvent TagsUpdatedMessage " has changed their tags." someoneElse
+            [ playerEvent TagsUpdatedMessage (withTeam you ++ " has changed tags from [] to ['DeathLink'].") you
+            , playerEvent TagsUpdatedMessage (withTeam someoneElse ++ " has changed tags from [] to ['DeathLink'].") someoneElse
             ]
 
         TutorialKind ->
-            plain TutorialMessage "Type !help for a list of commands."
+            plain TutorialMessage "Now that you are connected, you can use !help to list commands to run via the server. If your client supports it, you may have additional local commands you can list with /help."
 
         UserCommandKind ->
-            plain UserCommandMessage "!hint Item"
+            plain UserCommandMessage "A hint costs 10 points. You have 25 points."
+
+
+colorizeMessageNodes : Message -> List MessageNode
+colorizeMessageNodes message =
+    case message.extra of
+        ChatMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.alias messagePlayer message.nodes
+
+        CountdownMessage ->
+            colorizeLeading "[Server]" (ColorMessageNode "orange" "[Server]") message.nodes
+
+        CollectedMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.name messagePlayer message.nodes
+
+        ConnectedMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.alias messagePlayer message.nodes
+
+        DisconnectedMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.alias messagePlayer message.nodes
+
+        ItemCheatedMessage _ ->
+            colorizeLeading "Cheat console" (ColorMessageNode "orange" "Cheat console") message.nodes
+
+        GoaledMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.alias messagePlayer message.nodes
+
+        ReleasedMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.name messagePlayer message.nodes
+
+        ServerChatMessage ->
+            colorizeLeading "[Server]" (ColorMessageNode "orange" "[Server]") message.nodes
+
+        TagsUpdatedMessage messagePlayer ->
+            colorizeLeadingPlayer messagePlayer.alias messagePlayer message.nodes
+
+        _ ->
+            message.nodes
+
+
+colorizeLeadingPlayer : String -> MessagePlayer -> List MessageNode -> List MessageNode
+colorizeLeadingPlayer prefix messagePlayer =
+    colorizeLeading prefix (PlayerMessageNode messagePlayer.name prefix)
+
+
+colorizeLeading : String -> MessageNode -> List MessageNode -> List MessageNode
+colorizeLeading prefix prefixNode nodes =
+    case nodes of
+        [ TextualMessageNode text ] ->
+            if String.startsWith prefix text then
+                [ prefixNode
+                , TextualMessageNode (String.dropLeft (String.length prefix) text)
+                ]
+
+            else
+                nodes
+
+        _ ->
+            nodes
 
 
 itemColorName : Int -> String
@@ -6656,8 +6794,8 @@ itemName item =
         ProgressiveBlock ->
             "Progressive Block"
 
-        Block ( row, col ) ->
-            "Block " ++ rowToLabel row ++ String.fromInt col
+        Block block ->
+            "Block " ++ cellLabel block
 
         BlockBundle index ->
             "Block Bundle " ++ String.fromInt index
@@ -10666,7 +10804,7 @@ viewBlockUnlockInfo model block =
 
                     Nothing ->
                         ( cellToBlockId ( block.startRow, block.startCol )
-                        , "Block " ++ rowToLabel block.startRow ++ String.fromInt block.startCol
+                        , "Block " ++ cellLabel ( block.startRow, block.startCol )
                         )
 
             bundlePrefix : String
@@ -10756,8 +10894,7 @@ viewCellLabel label row col =
             (String.concat
                 [ label
                 , " "
-                , rowToLabel row
-                , String.fromInt col
+                , cellLabel ( row, col )
                 , " "
                 ]
             )
@@ -10843,9 +10980,7 @@ viewReward model id area =
                             [ Html.text
                                 (String.concat
                                     [ "Unlocks: "
-                                    , List.map
-                                        (\( row, col ) -> rowToLabel row ++ String.fromInt col)
-                                        cells
+                                    , List.map cellLabel cells
                                         |> String.join ", "
                                     ]
                                 )
@@ -10960,10 +11095,6 @@ viewMessageFilterOverlay model =
             [ Html.h2
                 []
                 [ Html.text "Message filter" ]
-            , Html.p
-                [ HA.class "message-filter-instructions"
-                ]
-                [ Html.text "Choose what to show for each kind of message. \"Involving me\" shows only messages that involve you." ]
             , Html.div
                 [ HA.class "row gap-m"
                 ]
@@ -11105,7 +11236,7 @@ viewMessage player message =
                             ]
                             [ Html.text text ]
             )
-            message.nodes
+            (colorizeMessageNodes message)
         )
 
 

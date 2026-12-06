@@ -16,17 +16,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
 
       - name: Checkout Archipelago
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           repository: ArchipelagoMW/Archipelago
           path: Archipelago
-          ref: 0.6.7
+          ref: 0.6.8
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: '3.13'
           cache: 'pip'

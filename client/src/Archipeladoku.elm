@@ -185,6 +185,7 @@ type alias Model =
     , seedInput : Int
     , selectedCell : ( Int, Int )
     , serverCheckedLocations : Set Int
+    , showBoardErrors : Bool
     , showInputErrors : Bool
     , showKeybindingsMenu : Bool
     , showMessageFilterMenu : Bool
@@ -330,6 +331,7 @@ type Msg
     | SelectSingleCandidateCellPressed
     | SelectSolvableBoardPressed
     | SendMessagePressed
+    | ShowBoardErrorsChanged Bool
     | ShowInputErrorsChanged Bool
     | ShowToastMessagesChanged Bool
     | SolveRandomCellPressed
@@ -497,6 +499,7 @@ init flagsValue =
       , seedInput = flags.seed
       , selectedCell = ( 1, 1 )
       , serverCheckedLocations = Set.empty
+      , showBoardErrors = True
       , showInputErrors = True
       , showKeybindingsMenu = False
       , showMessageFilterMenu = False
@@ -1844,6 +1847,7 @@ update msg model =
                 , fireworkOnNothing = defaults.fireworkOnNothing
                 , keyBindings = defaults.keyBindings
                 , messageFilter = defaults.messageFilter
+                , showBoardErrors = defaults.showBoardErrors
                 , showInputErrors = defaults.showInputErrors
                 , showToastMessages = defaults.showToastMessages
                 , trapDuration = defaults.trapDuration
@@ -2016,6 +2020,12 @@ update msg model =
               else
                 sendMessage model.messageInput
             )
+
+        ShowBoardErrorsChanged value ->
+            ( { model | showBoardErrors = value }
+            , setLocalStorage ( "apdk-show-board-errors", if value then "1" else "0" )
+            )
+                |> andThen updateBoardData
 
         ShowInputErrorsChanged value ->
             ( { model | showInputErrors = value }
@@ -3707,7 +3717,13 @@ encodeData model =
                     model.puzzleAreas.boards
                 )
           )
-        , ( "errors", encodeErrors model.errors )
+        , ( "errors"
+          , if model.showBoardErrors then
+                encodeErrors model.errors
+
+            else
+                Encode.list identity []
+          )
         , ( "selectedCell", encodeSelectedCell model.selectedCell )
         , ( "blockSize", Encode.int model.blockSize )
         , ( "colorMap", encodeColorMap model )
@@ -4326,6 +4342,12 @@ updateFromLocalStorageValue key value model =
                     ( model
                     , Cmd.none
                     )
+
+        "apdk-show-board-errors" ->
+            ( { model | showBoardErrors = value == "1" }
+            , Cmd.none
+            )
+                |> andThen updateBoardData
 
         "apdk-show-input-errors" ->
             ( { model | showInputErrors = value == "1" }
@@ -10329,11 +10351,23 @@ viewInfoPanelSettings model =
                 ]
                 [ Html.input
                     [ HA.type_ "checkbox"
+                    , HA.checked model.showBoardErrors
+                    , HE.onCheck ShowBoardErrorsChanged
+                    ]
+                    []
+                , Html.text "Show board errors"
+                ]
+            , Html.label
+                [ HA.class "row gap-s"
+                , HA.style "align-items" "center"
+                ]
+                [ Html.input
+                    [ HA.type_ "checkbox"
                     , HA.checked model.showInputErrors
                     , HE.onCheck ShowInputErrorsChanged
                     ]
                     []
-                , Html.text "Show input errors"
+                , Html.text "Show invalid numbers on input buttons"
                 ]
             , Html.label
                 [ HA.class "row gap-s"

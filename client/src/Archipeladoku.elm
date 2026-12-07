@@ -14,6 +14,7 @@ import Html.Attributes as HA
 import Html.Attributes.Extra as HAE
 import Html.Events as HE
 import Html.Extra
+import Html.Lazy
 import Html.Keyed
 import Json.Decode as Decode
 import Json.Decode.Extra as DecodeExtra
@@ -1979,19 +1980,7 @@ update msg model =
             let
                 targetCell : Maybe ( Int, Int )
                 targetCell =
-                    model.puzzleAreas.boards
-                        |> List.filter
-                            (\board ->
-                                (&&)
-                                    (List.any
-                                        (\cell -> not (Set.member cell model.givens))
-                                        board.cells
-                                    )
-                                    (List.all
-                                        (cellIsVisible model)
-                                        board.cells
-                                    )
-                            )
+                    solvableBoards model
                         |> List.head
                         |> Maybe.map
                             (\board ->
@@ -5530,6 +5519,33 @@ cellIsSolved model cell =
 
         _ ->
             False
+
+
+solvableBoards : Model -> List Area
+solvableBoards model =
+    List.filter
+        (boardIsSolvable model.givens model.visibleCells)
+        model.puzzleAreas.boards
+
+
+anySolvableBoard : List Area -> Set ( Int, Int ) -> Set ( Int, Int ) -> Bool
+anySolvableBoard boards givens visibleCells =
+    List.any
+        (boardIsSolvable givens visibleCells)
+        boards
+
+
+boardIsSolvable : Set ( Int, Int ) -> Set ( Int, Int ) -> Area -> Bool
+boardIsSolvable givens visibleCells board =
+    (&&)
+        (List.any
+            (\cell -> not (Set.member cell givens))
+            board.cells
+        )
+        (List.all
+            (\cell -> Set.member cell visibleCells)
+            board.cells
+        )
 
 
 cellIsVisible : Model -> ( Int, Int ) -> Bool
@@ -9788,7 +9804,7 @@ viewBoard model =
             ]
             []
         , viewZoomControls
-        , viewTrapTimers model
+        , viewCornerPanels model
         , viewToastMessages model
         ]
 
@@ -9814,6 +9830,37 @@ viewZoomControls =
             ]
             [ Html.text "=" ]
         ]
+
+
+viewCornerPanels : Model -> Html Msg
+viewCornerPanels model =
+    Html.div
+        [ HA.class "corner-panels"
+        ]
+        [ Html.Lazy.lazy3
+            viewLogicNotice
+            model.puzzleAreas.boards
+            model.givens
+            model.visibleCells
+        , viewTrapTimers model
+        ]
+
+
+viewLogicNotice : List Area -> Set ( Int, Int ) -> Set ( Int, Int ) -> Html Msg
+viewLogicNotice boards givens visibleCells =
+    if
+        List.isEmpty boards
+            || anySolvableBoard boards givens visibleCells
+            || List.all (\board -> List.all (\cell -> Set.member cell givens) board.cells) boards
+    then
+        Html.text ""
+
+    else
+        Html.div
+            [ HA.class "corner-panel"
+            ]
+            [ Html.text "No locations in logic 🍔👑"
+            ]
 
 
 viewTrapTimers : Model -> Html Msg
@@ -9848,7 +9895,7 @@ viewTrapTimers model =
 
     else
         Html.div
-            [ HA.class "trap-timer-panel"
+            [ HA.class "corner-panel"
             ]
             (List.concatMap
                 (\entry ->

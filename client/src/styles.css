@@ -408,7 +408,7 @@ h1, h2, h3, p {
     opacity: 0;
 }
 
-.trap-timer-panel {
+.corner-panels {
     display: flex;
     flex-direction: column;
     gap: var(--spacing-m);
@@ -416,6 +416,13 @@ h1, h2, h3, p {
     bottom: var(--spacing-m);
     right: var(--spacing-m);
     z-index: 50;
+    pointer-events: none;
+}
+
+.corner-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--spacing-m);
     font-size: 0.5em;
     background-color: var(--color-sub-bg);
     border: 1px solid var(--color-border);

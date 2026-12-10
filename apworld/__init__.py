@@ -63,6 +63,7 @@ class ArchipeladokuWorld(World):
         self.disabled_locations = set()
         self.pre_fill_items = []
         self.initial_unlock_count = 0
+        self.region_unlock_requirements: dict[str, int] = {}
         self.item_name_groups = self.__class__.item_name_groups.copy()
         self.location_name_groups = self.__class__.location_name_groups.copy()
 
@@ -259,6 +260,15 @@ class ArchipeladokuWorld(World):
             self.block_unlock_order,
             self.initial_unlock_count,
         )
+        block_unlock_requirements: dict[tuple[int, int], int] = {}
+        for cluster in self.clusters.values():
+            cluster_requirement = cluster_unlock_requirements[cluster.id]
+
+            for block in cluster.blocks:
+                block_unlock_requirements[block] = min(
+                    block_unlock_requirements.get(block, cluster_requirement),
+                    cluster_requirement,
+                )
 
         block_region_map = {}
         block_cluster_map = defaultdict(list)
@@ -270,6 +280,7 @@ class ArchipeladokuWorld(World):
         for cluster in self.clusters.values():
             region = Region(f"Board {cluster.id}", self.player, self.multiworld)
             self.multiworld.regions.append(region)
+            self.region_unlock_requirements[region.name] = cluster_unlock_requirements[cluster.id]
             connection = menu.connect(region)
 
             match self.options.progression:
@@ -337,6 +348,7 @@ class ArchipeladokuWorld(World):
                                 self.multiworld,
                             )
                             self.multiworld.regions.append(block_region)
+                            self.region_unlock_requirements[block_region.name] = block_unlock_requirements[(row, col)]
                             connection = region.connect(block_region)
                             block_region_map[(row, col)] = block_region
 
@@ -472,7 +484,7 @@ class ArchipeladokuWorld(World):
                 if loc not in sphere_one_locs
                 and loc.name not in world.options.priority_locations.value
             ]
-            multiworld.random.shuffle(world_locations)
+            world_locations = utils.shuffle_pre_fill_locations(world, multiworld.random, world_locations)
             fill_locations.extend(world_locations[:world_item_count])
             backup_locations.extend(world_locations[world_item_count:])
 
@@ -499,6 +511,80 @@ class ArchipeladokuWorld(World):
 
         for item in pre_fill_items:
             fill_locations.pop().place_locked_item(item)
+
+
+    def fill_hook(
+        self,
+        progitempool: list[Item],
+        usefulitempool: list[Item],
+        filleritempool: list[Item],
+        fill_locations: list[Location],
+    ) -> None:
+        """Reorders items and locations from this world if progression is shuffled, keeping the same
+        indices in the lists.
+
+        Items are ordered by block unlock order (or bundle order), which means they're roughly
+        clustered by board. Duplicates are put after originals, which makes them filled first since
+        the fill algorithm fills from the end of the list.
+
+        Locations are ordered so that late locations are first in the same relative order,
+        followed by early locations sorted by unlock order (deepest first, with some jitter).
+
+        The goal here is to reduce the chance of early sphere locations being filled with late game
+        progression, since this could lead to the fill algorithm running out of locations when
+        placing early progression and having to resort to swapping, which is slow.
+        """
+
+        if self.options.progression != options.Progression.option_shuffled:
+            return
+
+        # Reorder items
+
+        if self.uses_bundle_items:
+            rank = {utils.bundle_item_name(index): index for index in range(self.bundle_count)}
+        else:
+            progression_blocks = self.block_unlock_order[self.initial_unlock_count:]
+            rank = {utils.block_item_name(row, col): index for index, (row, col) in enumerate(progression_blocks)}
+
+        item_slots = [i for i, item in enumerate(progitempool) if item.player == self.player and item.name in rank]
+        originals: list[Item] = []
+        duplicates: list[Item] = []
+        seen: set[str] = set()
+
+        for i in item_slots:
+            item = progitempool[i]
+            (duplicates if item.name in seen else originals).append(item)
+            seen.add(item.name)
+
+        originals.sort(key=lambda item: rank[item.name])
+
+        for i, item in zip(item_slots, originals + duplicates):
+            progitempool[i] = item
+
+        # Reorder locations
+
+        early_fraction = 0.5
+        jitter_boards = 3
+        threshold = max(self.region_unlock_requirements.values()) * early_fraction
+        jitter = len(self.block_unlock_order) / len(self.clusters) * jitter_boards
+        location_slots = [i for i, location in enumerate(fill_locations) if location.player == self.player]
+
+        def location_key(location: Location) -> tuple[int, float]:
+            requirement = self.region_unlock_requirements[location.parent_region.name]
+
+            if requirement >= threshold:
+                return (0, 0.0)
+            else:
+                return (1, self.random.uniform(0, jitter) - requirement)
+
+        # Sorting is stable, so locations with equal keys keep their shuffled order.
+        ordered_locations = sorted(
+            (fill_locations[i] for i in location_slots),
+            key=location_key,
+        )
+
+        for i, location in zip(location_slots, ordered_locations):
+            fill_locations[i] = location
 
 
     def fill_slot_data(self) -> dict[str, Any]:

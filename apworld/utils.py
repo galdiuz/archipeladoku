@@ -1,8 +1,10 @@
 import math
 import random
 import importlib.resources
+from BaseClasses import Location
 from dataclasses import dataclass
 from collections import defaultdict
+from worlds.AutoWorld import World
 
 
 @dataclass
@@ -412,6 +414,32 @@ def calculate_cluster_unlock_requirements(
             cluster_requirements[cluster.id] = max(0, max(indices) + 1 - initial_unlock_count)
 
     return cluster_requirements
+
+
+def shuffle_pre_fill_locations(world: World, rng: random.Random, locations: list[Location]) -> list[Location]:
+    """Shuffle locations for pre-fill. Regular shuffle for fixed progression, weighted shuffle for
+    shuffled progression. The intention is to leave more open locations in earlier spheres.
+    """
+
+    locations = list(locations)
+
+    if world.options.progression == world.options.Progression.option_fixed:
+        rng.shuffle(locations)
+
+        return locations
+
+    max_requirement = max(world.region_unlock_requirements.values()) or 1
+    max_weight_ratio = 2
+
+    def random_weighted_key(location: Location) -> float:
+        requirement = world.region_unlock_requirements[location.parent_region.name]
+        weight = 1 + (max_weight_ratio - 1) * requirement / max_requirement
+
+        return rng.random() ** (1 / weight)
+
+    locations.sort(key=random_weighted_key, reverse=True)
+
+    return locations
 
 
 def block_id(row: int, col: int) -> int:

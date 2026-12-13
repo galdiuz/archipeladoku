@@ -17,7 +17,15 @@ class ArchipeladokuSettings(Group):
     class MinPreFillNothingsPercent(int):
         """Overrides pre_fill_nothings_percent for any player whose value is lower than this."""
 
+    class FillHookThresholdPercent(int):
+        """Minimum share of multiworld locations that Archipeladoku worlds must make up for
+        Archipeladoku's fill hook to be enabled. The hook reorders Archipeladoku items and locations
+        before filling so that late progression doesn't fill up early locations, as that can make
+        generation very slow when Archipeladoku is a significant part of the multiworld. A negative
+        value uses the default threshold, while a value over 100 disables the hook."""
+
     min_pre_fill_nothings_percent: MinPreFillNothingsPercent = MinPreFillNothingsPercent(0)
+    fill_hook_threshold_percent: FillHookThresholdPercent = FillHookThresholdPercent(-1)
 
 
 class ArchipeladokuWeb(WebWorld):
@@ -45,6 +53,7 @@ class ArchipeladokuWorld(World):
     clusters: dict[int, Cluster]
     filler_counts: dict[str, int]
     pre_fill_items: list[Item]
+    fill_hook_enabled: bool
     initial_unlock_count: int
 
 
@@ -62,6 +71,7 @@ class ArchipeladokuWorld(World):
         self.uses_bundle_items = False
         self.disabled_locations = set()
         self.pre_fill_items = []
+        self.fill_hook_enabled = False
         self.initial_unlock_count = 0
         self.region_unlock_requirements: dict[str, int] = {}
         self.item_name_groups = self.__class__.item_name_groups.copy()
@@ -469,7 +479,22 @@ class ArchipeladokuWorld(World):
         backup_locations = []
         empty_state = CollectionState(multiworld)
 
-        for world in multiworld.get_game_worlds("Archipeladoku"):
+        worlds = multiworld.get_game_worlds("Archipeladoku")
+        threshold = cls.settings.fill_hook_threshold_percent
+
+        if threshold < 0:
+            threshold = 25
+
+        fill_hook_enabled = utils.is_fill_hook_enabled(multiworld, worlds, threshold)
+
+        if fill_hook_enabled:
+            logging.info(
+                "Archipeladoku: Fill hook enabled (share of locations is at least %d%%).",
+                threshold,
+            )
+
+        for world in worlds:
+            world.fill_hook_enabled = fill_hook_enabled
             world_items = world.get_pre_fill_items()
             world_item_count = len(world_items)
 
@@ -484,7 +509,12 @@ class ArchipeladokuWorld(World):
                 if loc not in sphere_one_locs
                 and loc.name not in world.options.priority_locations.value
             ]
-            world_locations = utils.shuffle_pre_fill_locations(world, multiworld.random, world_locations)
+            world_locations = utils.shuffle_pre_fill_locations(
+                world,
+                multiworld.random,
+                fill_hook_enabled,
+                world_locations,
+            )
             fill_locations.extend(world_locations[:world_item_count])
             backup_locations.extend(world_locations[world_item_count:])
 
@@ -530,12 +560,12 @@ class ArchipeladokuWorld(World):
         Locations are ordered so that late locations are first in the same relative order,
         followed by early locations sorted by unlock order (deepest first, with some jitter).
 
-        The goal here is to reduce the chance of early sphere locations being filled with late game
+        The goal is to reduce the amount of early sphere locations being filled with late game
         progression, since this could lead to the fill algorithm running out of locations when
         placing early progression and having to resort to swapping, which is slow.
         """
 
-        if self.options.progression != options.Progression.option_shuffled:
+        if not self.fill_hook_enabled or self.options.progression != options.Progression.option_shuffled:
             return
 
         # Reorder items

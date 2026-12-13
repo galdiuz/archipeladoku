@@ -2,9 +2,10 @@ import math
 import random
 import importlib.resources
 from . import options
-from BaseClasses import Location
+from BaseClasses import Location, MultiWorld
 from dataclasses import dataclass
 from collections import defaultdict
+from collections.abc import Sequence
 from worlds.AutoWorld import World
 
 
@@ -417,14 +418,34 @@ def calculate_cluster_unlock_requirements(
     return cluster_requirements
 
 
-def shuffle_pre_fill_locations(world: World, rng: random.Random, locations: list[Location]) -> list[Location]:
-    """Shuffle locations for pre-fill. Regular shuffle for fixed progression, weighted shuffle for
-    shuffled progression. The intention is to leave more open locations in earlier spheres.
+def is_fill_hook_enabled(multiworld: MultiWorld, worlds: Sequence[World], threshold: int) -> bool:
+    """Calculates if the fill hook and weighted pre-fill should be enabled."""
+
+    if not any(world.options.progression == options.Progression.option_shuffled for world in worlds):
+        return False
+
+    players = {world.player for world in worlds}
+    pre_fill_count = sum(len(world.get_pre_fill_items()) for world in worlds)
+    free_locations = [loc for loc in multiworld.get_unfilled_locations() if loc.address is not None]
+    own_free = sum(1 for loc in free_locations if loc.player in players) - pre_fill_count
+    total_free = len(free_locations) - pre_fill_count
+
+    return total_free > 0 and own_free * 100 >= threshold * total_free
+
+
+def shuffle_pre_fill_locations(
+    world: World,
+    rng: random.Random,
+    use_weighted: bool,
+    locations: list[Location],
+) -> list[Location]:
+    """Shuffle locations for pre-fill. Shuffled progression might use a weighted shuffle, with the
+    intention to leave more open locations in earlier spheres.
     """
 
     locations = list(locations)
 
-    if world.options.progression == options.Progression.option_fixed:
+    if world.options.progression == options.Progression.option_fixed or not use_weighted:
         rng.shuffle(locations)
 
         return locations

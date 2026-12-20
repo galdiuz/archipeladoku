@@ -132,20 +132,6 @@ app.ports.clearDataPackageCache?.subscribe(() => {
 
 sendDataPackageCacheStats()
 
-function isInsecureContentError(error) {
-    let current = error
-
-    while (current) {
-        if (current.name === 'SecurityError' || /insecure websocket/i.test(current.message ?? '')) {
-            return true
-        }
-
-        current = current.cause
-    }
-
-    return false
-}
-
 let loginAttempt = 0
 let loginPending = false
 
@@ -211,7 +197,7 @@ app.ports.connect?.subscribe(data => {
 
             if (error instanceof Archipelago.LoginError) {
                 app.ports.receiveConnectionError.send(error.errors[0] ?? 'Unknown')
-            } else if (isInsecureContentError(error)) {
+            } else if (error instanceof Archipelago.InsecureContextError) {
                 app.ports.receiveConnectionError.send('InsecureContent')
             } else {
                 app.ports.receiveConnectionError.send('Unreachable')

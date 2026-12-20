@@ -38,6 +38,7 @@ import Yaml.Encode
 port centerViewOnCell : ( Int, Int ) -> Cmd msg
 port checkLocation : Int -> Cmd msg
 port checkLocations : List Int -> Cmd msg
+port clearDataPackageCache : () -> Cmd msg
 port clearLocalStorage : () -> Cmd msg
 port clearSavedGames : () -> Cmd msg
 port connect : Encode.Value -> Cmd msg
@@ -60,6 +61,7 @@ port zoomReset : () -> Cmd msg
 port receiveCheckedLocations : (List Int -> msg) -> Sub msg
 port receiveConnectionError : (String -> msg) -> Sub msg
 port receiveConnectionStatus : (Bool -> msg) -> Sub msg
+port receiveDataPackageCacheStats : (DataPackageCacheStats -> msg) -> Sub msg
 port receiveDeathLink : (Decode.Value -> msg) -> Sub msg
 port receiveGeneratedBoard : (Decode.Value -> msg) -> Sub msg
 port receiveGenerationProgress : (Decode.Value -> msg) -> Sub msg
@@ -90,6 +92,7 @@ type alias Model =
     , bundleBlocks : Dict Int (List ( Int, Int ))
     , bundleSize : Int
     , bundleSizeInput : String
+    , cacheDataPackages : Bool
     , candidateLayout : Int
     , candidateMode : Bool
     , cellBlocks : Dict ( Int, Int ) (List Area)
@@ -101,6 +104,7 @@ type alias Model =
     , connectionHistory : List ConnectionHistoryEntry
     , createHintsWhenScouting : Bool
     , current : Dict ( Int, Int ) CellValue
+    , dataPackageCacheStats : DataPackageCacheStats
     , deathLinkEnabled : Bool
     , deathLinkInput : Bool
     , deathLinkTriggers : Int
@@ -231,6 +235,7 @@ type Msg
     | AutoRemoveInvalidCandidatesChanged Bool
     | BlockSizeChanged Int
     | BoardsPerClusterChanged Int
+    | CacheDataPackagesChanged Bool
     | CancelTrapsPressed
     | CandidateLayoutChanged String
     | CandidateModeChanged Bool
@@ -238,6 +243,7 @@ type Msg
     | ClearBoardPressed
     | ClearCellPressed
     | ClearConnectionHistoryPressed
+    | ClearDataPackageCachePressed
     | ClearSavedGamesPressed
     | ColorSchemeChanged String
     | ConnectionErrorDismissed
@@ -270,6 +276,7 @@ type Msg
     | GotCheckedLocations (List Int)
     | GotConnectionError String
     | GotConnectionStatus Bool
+    | GotDataPackageCacheStats DataPackageCacheStats
     | GotGeneratedBoard Decode.Value
     | GotGenerationProgress Decode.Value
     | GotHintCost Int
@@ -399,6 +406,7 @@ init flagsValue =
       , bundleBlocks = Dict.empty
       , bundleSize = 1
       , bundleSizeInput = "1"
+      , cacheDataPackages = True
       , candidateLayout = 0
       , candidateMode = False
       , cellBlocks = Dict.empty
@@ -410,6 +418,7 @@ init flagsValue =
       , connectionHistory = []
       , createHintsWhenScouting = True
       , current = Dict.empty
+      , dataPackageCacheStats = { bytes = 0, count = 0 }
       , deathLinkEnabled = False
       , deathLinkInput = False
       , deathLinkTriggers = 0
@@ -543,6 +552,7 @@ subscriptions model =
         [ receiveCheckedLocations GotCheckedLocations
         , receiveConnectionError GotConnectionError
         , receiveConnectionStatus GotConnectionStatus
+        , receiveDataPackageCacheStats GotDataPackageCacheStats
         , receiveDeathLink DeathLinkTriggered
         , receiveGeneratedBoard GotGeneratedBoard
         , receiveGenerationProgress GotGenerationProgress
@@ -653,6 +663,18 @@ update msg model =
             , Cmd.none
             )
 
+        CacheDataPackagesChanged value ->
+            ( { model | cacheDataPackages = value }
+            , Cmd.batch
+                [ setLocalStorage ( "apdk-cache-data-packages", if value then "1" else "0" )
+                , if value then
+                    Cmd.none
+
+                  else
+                    clearDataPackageCache ()
+                ]
+            )
+
         CancelTrapsPressed ->
             ( { model
                 | discoTrapDebugQueued = 0
@@ -746,6 +768,11 @@ update msg model =
         ClearConnectionHistoryPressed ->
             ( { model | connectionHistory = [] }
             , setLocalStorage ( "apdk-connection-history", "[]" )
+            )
+
+        ClearDataPackageCachePressed ->
+            ( model
+            , clearDataPackageCache ()
             )
 
         ClearSavedGamesPressed ->
@@ -1172,6 +1199,11 @@ update msg model =
             , Cmd.none
             )
                 |> andThenIf (status && model.gameState == Connecting) addConnectionHistory
+
+        GotDataPackageCacheStats stats ->
+            ( { model | dataPackageCacheStats = stats }
+            , Cmd.none
+            )
 
         GotGeneratedBoard value ->
             case ( model.gameState, Decode.decodeValue generatedBoardDecoder value ) of
@@ -1842,6 +1874,7 @@ update msg model =
                 , animationsEnabled = defaults.animationsEnabled
                 , autoFillCandidatesOnUnlock = defaults.autoFillCandidatesOnUnlock
                 , autoRemoveInvalidCandidates = defaults.autoRemoveInvalidCandidates
+                , cacheDataPackages = defaults.cacheDataPackages
                 , candidateLayout = defaults.candidateLayout
                 , colorScheme = defaults.colorScheme
                 , createHintsWhenScouting = defaults.createHintsWhenScouting
@@ -2488,6 +2521,12 @@ type alias ConnectionHistoryEntry =
     { host : String
     , password : String
     , player : String
+    }
+
+
+type alias DataPackageCacheStats =
+    { bytes : Int
+    , count : Int
     }
 
 
@@ -4253,6 +4292,11 @@ updateFromLocalStorageValue key value model =
 
         "apdk-auto-remove-invalid-candidates" ->
             ( { model | autoRemoveInvalidCandidates = value == "1" }
+            , Cmd.none
+            )
+
+        "apdk-cache-data-packages" ->
+            ( { model | cacheDataPackages = value == "1" }
             , Cmd.none
             )
 
@@ -8322,6 +8366,27 @@ mergeSavedKeyBindings saved =
         defaultKeyBindings
 
 
+pluralize : Int -> String -> String -> String
+pluralize count singular plural =
+    if count == 1 then
+        singular
+
+    else
+        plural
+
+
+formatBytes : Int -> String
+formatBytes bytes =
+    if bytes < 1024 then
+        String.fromInt bytes ++ " B"
+
+    else if bytes < 1024 * 1024 then
+        String.fromInt (round (toFloat bytes / 1024)) ++ " KB"
+
+    else
+        String.fromFloat (toFloat (round (toFloat bytes / (1024 * 1024) * 10)) / 10) ++ " MB"
+
+
 
 ---
 -- View functions
@@ -8432,7 +8497,7 @@ viewMenu model =
         , viewMenuResume model
         , viewMenuOptions model
         , viewMenuAbout
-        , viewMenuUtilities
+        , viewMenuUtilities model
         , Html.div
             [ HA.style "align-self" "center"
             , HA.style "color" "var(--text-color)"
@@ -9766,15 +9831,15 @@ viewMenuAbout =
         ]
 
 
-viewMenuUtilities : Html Msg
-viewMenuUtilities =
+viewMenuUtilities : Model -> Html Msg
+viewMenuUtilities model =
     Html.div
         [ HA.class "main-menu-panel" ]
         [ Html.h2
             []
             [ Html.text "Utilities" ]
         , Html.div
-            [ HA.class "row gap-m"
+            [ HA.class "row gap-m wrap"
             ]
             [ Html.button
                 [ HA.class "button button-flash"
@@ -9786,7 +9851,44 @@ viewMenuUtilities =
                 , HE.onClick ResetClientSettingsPressed
                 ]
                 [ Html.text "Reset client settings" ]
+            , Html.button
+                [ HA.class "button button-flash"
+                , HE.onClick ClearDataPackageCachePressed
+                , HA.disabled (model.dataPackageCacheStats.count == 0)
+                ]
+                [ Html.text "Clear cached game data" ]
             ]
+        , Html.div
+            [ HA.class "row" ]
+            [ viewCheckboxWithHint
+                { checked = model.cacheDataPackages
+                , hint = "Store the game data (item and location names) of each game so it doesn't have to be downloaded again on the next connection."
+                , hintId = "cache-data-packages-hint"
+                , label = "Cache game data"
+                , onCheck = CacheDataPackagesChanged
+                }
+            ]
+        , Html.Extra.viewIf
+            model.cacheDataPackages
+            (Html.div
+                []
+                [ Html.text "Cached game data: "
+                , Html.text
+                    (
+                    if model.dataPackageCacheStats.count == 0 then
+                        "none"
+
+                    else
+                        String.concat
+                            [ String.fromInt model.dataPackageCacheStats.count
+                            , " "
+                            , pluralize model.dataPackageCacheStats.count "game" "games"
+                            , ", "
+                            , formatBytes model.dataPackageCacheStats.bytes
+                            ]
+                    )
+                ]
+            )
         ]
 
 

@@ -3,6 +3,7 @@ import * as IDB from 'idb-keyval'
 import { Elm } from '../Archipeladoku.elm'
 import Worker from './worker.mjs?worker&inline'
 import './archipeladoku-board.ts'
+import { clearDataPackageCache, dataPackageCache, dataPackageCacheStats } from './datapackage-cache.mjs'
 
 const store = IDB.createStore('archipeladoku', 'saves');
 
@@ -117,6 +118,20 @@ app.ports.clearSavedGames?.subscribe(() => {
     IDB.clear(store)
 })
 
+function sendDataPackageCacheStats() {
+    dataPackageCacheStats()
+        .then(stats => app.ports.receiveDataPackageCacheStats.send(stats))
+        .catch(error => console.error('Data package cache stats failed:', error))
+}
+
+app.ports.clearDataPackageCache?.subscribe(() => {
+    clearDataPackageCache()
+        .then(sendDataPackageCacheStats)
+        .catch(error => console.error('Data package cache clear failed:', error))
+})
+
+sendDataPackageCacheStats()
+
 function isInsecureContentError(error) {
     let current = error
 
@@ -139,6 +154,9 @@ app.ports.connect?.subscribe(data => {
     loginPending = false
     const attempt = loginAttempt
 
+    const cacheEnabled = localStorage.getItem('apdk-cache-data-packages') !== '0'
+    client.package.setCache(cacheEnabled ? dataPackageCache : null)
+
     client.login(data.host, data.player, 'Archipeladoku', { password: data.password })
         .then(slotData => {
             if (attempt !== loginAttempt) {
@@ -147,6 +165,7 @@ app.ports.connect?.subscribe(data => {
 
             loginPending = false
 
+            sendDataPackageCacheStats()
             app.ports.receiveHintCost.send(client.room.hintCost)
             app.ports.receiveSlotData.send(slotData)
 

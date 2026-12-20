@@ -1,0 +1,3 @@
+[submodule "client/vendor/archipelago.js"]
+	path = client/vendor/archipelago.js
+	url = ../archipelago.js.git

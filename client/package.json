@@ -1,6 +1,5 @@
 {
   "dependencies": {
-    "archipelago.js": "^2.0.4",
     "idb-keyval": "^6.2.2"
   },
   "devDependencies": {

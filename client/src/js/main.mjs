@@ -1,4 +1,4 @@
-import * as Archipelago from 'archipelago.js'
+import * as Archipelago from '../../vendor/archipelago.js/src/index.ts'
 import * as IDB from 'idb-keyval'
 import { Elm } from '../Archipeladoku.elm'
 import Worker from './worker.mjs?worker&inline'

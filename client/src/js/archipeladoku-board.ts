@@ -250,6 +250,14 @@ type NumberState = 'regular' | 'error'
 
 
 const numberOffset = 0.05
+const baseCellSize = 48
+const baseCellGap = 1
+const baseBorderWidth = 3
+const headerCanvasPadding = 16
+const minScale = 0.1
+const maxScale = 4
+const friction = 0.97
+const flingSpeed = 4
 
 
 interface Area {
@@ -528,7 +536,6 @@ class ArchipeladokuBoard extends HTMLElement {
     rowHeaderCtx: CanvasRenderingContext2D
     fireworksCanvas: HTMLCanvasElement
     fireworksCtx: CanvasRenderingContext2D
-    headerCanvasPadding: number = 16
     blockSize: number = 9
     blocks: Area[] = []
     boards: Area[] = []
@@ -544,22 +551,15 @@ class ArchipeladokuBoard extends HTMLElement {
     hoveredCell: { row: number, col: number } | null = null
     activeCell: { row: number, col: number } | null = null
     selectedCell: { row: number; col: number } | null = null
-    cellSize: number = 48
-    cellGap: number = 1
-    borderWidth: number = 3
     activePointers: Map<number, PointerEvent> = new Map()
     lastPinchDistance: number = 0
     isDragging: boolean = false
     isPinching: boolean = false
     dragStart: { x: number; y: number } = { x: 0, y: 0 }
     viewStart: { x: number; y: number } = { x: 0, y: 0 }
-    minScale: number = 0.1
-    maxScale: number = 4
     velocity: { x: number; y: number } = { x: 0, y: 0 }
     lastPointerTime: number = 0
     lastPointerPosition: { x: number; y: number } = { x: 0, y: 0 }
-    friction: number = 0.97
-    flingSpeed: number = 4
     animations: Map<string, GameAnimation> = new Map()
     isAnimating: boolean = false
     cellShineEffects: Map<string, any> = new Map()
@@ -691,7 +691,7 @@ class ArchipeladokuBoard extends HTMLElement {
         }
 
         for (let i = 1; i <= this.blockSize; i++) {
-            const size = this.cellSize
+            const size = baseCellSize
             const subX = size / blockCols * ((i - 1) % blockCols)
             const subYOffset = blockRows !== blockCols ? size / (blockRows * blockCols * 2) : 0
             const subY = value.candidateLayout === 0
@@ -818,7 +818,7 @@ class ArchipeladokuBoard extends HTMLElement {
         const worldX = (x - this.viewport.x) / this.viewport.scale + 1
         const worldY = (y - this.viewport.y) / this.viewport.scale + 1
 
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
         const maxX = this.boardCols * cellSizeWithGap
         const maxY = this.boardRows * cellSizeWithGap
 
@@ -967,13 +967,13 @@ class ArchipeladokuBoard extends HTMLElement {
             'id': 'fling',
             'startTime': performance.now(),
             'onUpdate': (progress: number) => {
-                this.viewport.x += this.velocity.x * this.flingSpeed
-                this.viewport.y += this.velocity.y * this.flingSpeed
+                this.viewport.x += this.velocity.x * flingSpeed
+                this.viewport.y += this.velocity.y * flingSpeed
 
                 this.constrainViewport()
 
-                this.velocity.x *= this.friction
-                this.velocity.y *= this.friction
+                this.velocity.x *= friction
+                this.velocity.y *= friction
 
                 if (Math.abs(this.velocity.x) < 0.01 && Math.abs(this.velocity.y) < 0.01) {
                     this.animations.delete('fling')
@@ -1016,7 +1016,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
 
     zoom(centerX: number, centerY: number, zoomFactor: number) {
-        const newScale = Math.min(Math.max(this.viewport.scale * zoomFactor, this.minScale), this.maxScale)
+        const newScale = Math.min(Math.max(this.viewport.scale * zoomFactor, minScale), maxScale)
 
         if (newScale === this.viewport.scale) {
             return
@@ -1043,8 +1043,8 @@ class ArchipeladokuBoard extends HTMLElement {
 
 
     moveCellIntoView(row: number, col: number) {
-        const cellSizeWithGap = this.cellSize + this.cellGap
-        const padding = cellSizeWithGap + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
+        const padding = cellSizeWithGap + baseCellGap
 
         const cellX = (col - 1) * cellSizeWithGap
         const cellY = (row - 1) * cellSizeWithGap
@@ -1059,14 +1059,14 @@ class ArchipeladokuBoard extends HTMLElement {
 
         if (cellX < viewLeft + padding * 2) {
             this.viewport.x = -(cellX - padding * 2) * this.viewport.scale
-        } else if (cellX + this.cellSize > viewRight - padding) {
-            this.viewport.x = -(cellX + this.cellSize + padding - width / this.viewport.scale) * this.viewport.scale
+        } else if (cellX + baseCellSize > viewRight - padding) {
+            this.viewport.x = -(cellX + baseCellSize + padding - width / this.viewport.scale) * this.viewport.scale
         }
 
         if (cellY < viewTop + padding * 2) {
             this.viewport.y = -(cellY - padding * 2) * this.viewport.scale
-        } else if (cellY + this.cellSize > viewBottom - padding) {
-            this.viewport.y = -(cellY + this.cellSize + padding - height / this.viewport.scale) * this.viewport.scale
+        } else if (cellY + baseCellSize > viewBottom - padding) {
+            this.viewport.y = -(cellY + baseCellSize + padding - height / this.viewport.scale) * this.viewport.scale
         }
 
         this.constrainViewport()
@@ -1075,10 +1075,10 @@ class ArchipeladokuBoard extends HTMLElement {
 
 
     centerOnCell(row: number, col: number) {
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
 
-        const cellX = (col - 1) * cellSizeWithGap + this.cellSize / 2
-        const cellY = (row - 1) * cellSizeWithGap + this.cellSize / 2
+        const cellX = (col - 1) * cellSizeWithGap + baseCellSize / 2
+        const cellY = (row - 1) * cellSizeWithGap + baseCellSize / 2
 
         const width = this.canvas.width / window.devicePixelRatio
         const height = this.canvas.height / window.devicePixelRatio
@@ -1105,7 +1105,7 @@ class ArchipeladokuBoard extends HTMLElement {
         const width = this.canvas.width / window.devicePixelRatio
         const height = this.canvas.height / window.devicePixelRatio
 
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
         const padding = 120
         const worldWidth = this.boardCols * cellSizeWithGap * this.viewport.scale
         const worldHeight = this.boardRows * cellSizeWithGap * this.viewport.scale
@@ -1154,7 +1154,7 @@ class ArchipeladokuBoard extends HTMLElement {
             minCol -= 1
             maxRow += 1
             maxCol += 1
-            const size = this.cellSize
+            const size = baseCellSize
             const minSum = minRow + minCol
             const maxSum = maxRow + maxCol
             const span = maxSum - minSum
@@ -1164,24 +1164,24 @@ class ArchipeladokuBoard extends HTMLElement {
             for (const [row, col] of cells) {
                 const cellSparkles = new Map<number, any>()
                 cellSparkles.set(1, {
-                    x: this.cellSize / 8 * (Math.random() * 2 + 1),
-                    y: this.cellSize / 8 * (Math.random() * 2 + 1),
+                    x: baseCellSize / 8 * (Math.random() * 2 + 1),
+                    y: baseCellSize / 8 * (Math.random() * 2 + 1),
                     angle: Math.random() * Math.PI * 2,
                     direction: Math.random() > 0.5 ? 1 : -1,
                     progress: 0,
                     delay: 0,
                 })
                 cellSparkles.set(2, {
-                    x: this.cellSize / 8 * (Math.random() * 2 + 5),
-                    y: this.cellSize / 8 * (Math.random() * 2 + 3),
+                    x: baseCellSize / 8 * (Math.random() * 2 + 5),
+                    y: baseCellSize / 8 * (Math.random() * 2 + 3),
                     angle: Math.random() * Math.PI * 2,
                     direction: Math.random() > 0.5 ? 1 : -1,
                     progress: 0,
                     delay: 0.05,
                 })
                 cellSparkles.set(3, {
-                    x: this.cellSize / 8 * (Math.random() * 2 + 3),
-                    y: this.cellSize / 8 * (Math.random() * 2 + 5),
+                    x: baseCellSize / 8 * (Math.random() * 2 + 3),
+                    y: baseCellSize / 8 * (Math.random() * 2 + 5),
                     angle: Math.random() * Math.PI * 2,
                     direction: Math.random() > 0.5 ? 1 : -1,
                     progress: 0,
@@ -1616,7 +1616,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
     startBlackHoleAnimation(oldCells: Map<string, CellValue>) {
         const now = performance.now()
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
         const { viewport } = this
         const dpr = window.devicePixelRatio || 1
         const width = this.canvas.width / dpr
@@ -1627,19 +1627,19 @@ class ArchipeladokuBoard extends HTMLElement {
         let maxBoardX = -Infinity
         let maxBoardY = -Infinity
         for (const board of this.boards) {
-            minBoardX = Math.min(minBoardX, (board.startCol - 1) * cellSizeWithGap - this.cellGap)
-            minBoardY = Math.min(minBoardY, (board.startRow - 1) * cellSizeWithGap - this.cellGap)
+            minBoardX = Math.min(minBoardX, (board.startCol - 1) * cellSizeWithGap - baseCellGap)
+            minBoardY = Math.min(minBoardY, (board.startRow - 1) * cellSizeWithGap - baseCellGap)
             maxBoardX = Math.max(maxBoardX, board.endCol * cellSizeWithGap)
             maxBoardY = Math.max(maxBoardY, board.endRow * cellSizeWithGap)
         }
 
         const viewCenterX = (width / 2 - viewport.x) / viewport.scale
         const viewTopQuarterY = (height * 0.25 - viewport.y) / viewport.scale
-        const margin = this.cellSize * 4
+        const margin = baseCellSize * 4
 
         const holeX = Math.max(minBoardX - margin, Math.min(maxBoardX + margin, viewCenterX))
         const holeY = Math.max(minBoardY - margin, Math.min(maxBoardY + margin, viewTopQuarterY))
-        const maxRadius = this.cellSize * 1.5
+        const maxRadius = baseCellSize * 1.5
 
         const numbers: BlackHoleNumber[] = []
 
@@ -1653,8 +1653,8 @@ class ArchipeladokuBoard extends HTMLElement {
             }
 
             if (oldCell.type === 'single') {
-                const startX = cellX + this.cellSize / 2
-                const startY = cellY + this.cellSize / 2
+                const startX = cellX + baseCellSize / 2
+                const startY = cellY + baseCellSize / 2
                 const distSq = (startX - holeX) ** 2 + (startY - holeY) ** 2
 
                 numbers.push({
@@ -1941,7 +1941,7 @@ class ArchipeladokuBoard extends HTMLElement {
         const maxX = (width - viewport.x) / viewport.scale
         const maxY = (height - viewport.y) / viewport.scale
 
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
 
         const startCol = Math.max(1, Math.floor(minX / cellSizeWithGap) + 1)
         const startRow = Math.max(1, Math.floor(minY / cellSizeWithGap) + 1)
@@ -1949,10 +1949,10 @@ class ArchipeladokuBoard extends HTMLElement {
         const endRow = Math.min(this.boardRows, Math.ceil(maxY / cellSizeWithGap))
 
         for (const board of this.boards) {
-            const boardX = (board.startCol - 1) * cellSizeWithGap - this.cellGap
-            const boardY = (board.startRow - 1) * cellSizeWithGap - this.cellGap
-            const boardWidth = (board.endCol - board.startCol + 1) * cellSizeWithGap + this.cellGap
-            const boardHeight = (board.endRow - board.startRow + 1) * cellSizeWithGap + this.cellGap
+            const boardX = (board.startCol - 1) * cellSizeWithGap - baseCellGap
+            const boardY = (board.startRow - 1) * cellSizeWithGap - baseCellGap
+            const boardWidth = (board.endCol - board.startCol + 1) * cellSizeWithGap + baseCellGap
+            const boardHeight = (board.endRow - board.startRow + 1) * cellSizeWithGap + baseCellGap
 
             ctx.fillStyle = colors.grid[this.colorScheme]
             ctx.fillRect(boardX, boardY, boardWidth, boardHeight)
@@ -2003,8 +2003,8 @@ class ArchipeladokuBoard extends HTMLElement {
             const blockHeight = (block.endRow - block.startRow + 1) * cellSizeWithGap
 
             ctx.strokeStyle = colors.border[this.colorScheme]
-            ctx.lineWidth = this.borderWidth
-            ctx.strokeRect(blockX - (this.cellGap / 2), blockY - (this.cellGap / 2), blockWidth, blockHeight)
+            ctx.lineWidth = baseBorderWidth
+            ctx.strokeRect(blockX - (baseCellGap / 2), blockY - (baseCellGap / 2), blockWidth, blockHeight)
         }
 
         if (this.selectedCell) {
@@ -2039,10 +2039,10 @@ class ArchipeladokuBoard extends HTMLElement {
                 sourceY,
                 spriteSize * 3,
                 spriteSize * 3,
-                selX - this.cellSize,
-                selY - this.cellSize,
-                this.cellSize * 3,
-                this.cellSize * 3
+                selX - baseCellSize,
+                selY - baseCellSize,
+                baseCellSize * 3,
+                baseCellSize * 3
             )
         }
 
@@ -2294,12 +2294,12 @@ class ArchipeladokuBoard extends HTMLElement {
                     spriteSize,
                     -(subXRel + halfSubSize),
                     -(subYRel + halfSubSize),
-                    this.cellSize,
-                    this.cellSize,
+                    baseCellSize,
+                    baseCellSize,
                 )
                 ctx.restore()
             } else {
-                const halfSize = this.cellSize / 2
+                const halfSize = baseCellSize / 2
 
                 ctx.save()
                 ctx.translate(currentX, currentY)
@@ -2312,8 +2312,8 @@ class ArchipeladokuBoard extends HTMLElement {
                     spriteSize,
                     -halfSize,
                     -halfSize,
-                    this.cellSize,
-                    this.cellSize,
+                    baseCellSize,
+                    baseCellSize,
                 )
                 ctx.restore()
 
@@ -2330,8 +2330,8 @@ class ArchipeladokuBoard extends HTMLElement {
                     spriteSize,
                     -halfSize,
                     -halfSize,
-                    this.cellSize,
-                    this.cellSize,
+                    baseCellSize,
+                    baseCellSize,
                 )
                 ctx.restore()
             }
@@ -2376,8 +2376,8 @@ class ArchipeladokuBoard extends HTMLElement {
         const bgNumber = colorMap?.get(entry.value) ?? entry.value
         const sourceX = (bgNumber - 1) * spriteSize
         const sourceY = getSpriteY(spriteSize, 'userValue', spriteState)
-        const cx = x + this.cellSize / 2
-        const cy = y + this.cellSize / 2
+        const cx = x + baseCellSize / 2
+        const cy = y + baseCellSize / 2
         this.drawScaledImage(
             ctx,
             sourceX,
@@ -2385,7 +2385,7 @@ class ArchipeladokuBoard extends HTMLElement {
             spriteSize,
             x,
             y,
-            this.cellSize,
+            baseCellSize,
             cx,
             cy,
             easing.easeIn(1 - entry.progress)
@@ -2436,8 +2436,8 @@ class ArchipeladokuBoard extends HTMLElement {
         }
         const sourceX = (entry.value - 1) * spriteSize
         const sourceY = getSpriteY(spriteSize, 'userValueNumber', 'none')
-        const cx = x + this.cellSize / 2
-        const cy = y + this.cellSize / 2
+        const cx = x + baseCellSize / 2
+        const cy = y + baseCellSize / 2
         this.drawScaledImage(
             ctx,
             sourceX,
@@ -2445,7 +2445,7 @@ class ArchipeladokuBoard extends HTMLElement {
             spriteSize,
             x,
             y,
-            this.cellSize,
+            baseCellSize,
             cx,
             cy,
             easing.easeIn(1 - entry.progress)
@@ -2476,7 +2476,7 @@ class ArchipeladokuBoard extends HTMLElement {
                 spriteSize,
                 x,
                 y,
-                this.cellSize,
+                baseCellSize,
                 cx,
                 cy,
                 easing.easeIn(1 - progress)
@@ -2492,7 +2492,7 @@ class ArchipeladokuBoard extends HTMLElement {
             return
         }
 
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
         const spriteSize = this.getSpriteSize()
         const x = (col - 1) * cellSizeWithGap
         const y = (row - 1) * cellSizeWithGap
@@ -2510,7 +2510,7 @@ class ArchipeladokuBoard extends HTMLElement {
                 ctx.fillStyle = spriteState === 'hover' ? colors.cellBgHover[this.colorScheme]
                     : spriteState === 'active' ? colors.cellBgActive[this.colorScheme]
                     : colors.cellBg[this.colorScheme]
-                ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                ctx.fillRect(x, y, baseCellSize, baseCellSize)
 
                 const cellKey = `${row},${col}`
                 this.drawDisappearingNumberBg(ctx, cellKey, x, y, spriteSize, colorMap, spriteState)
@@ -2526,7 +2526,7 @@ class ArchipeladokuBoard extends HTMLElement {
                 ctx.fillStyle = spriteState === 'hover' ? colors.cellHiddenHover[this.colorScheme]
                     : spriteState === 'active' ? colors.cellHiddenActive[this.colorScheme]
                     : colors.cellHidden[this.colorScheme]
-                ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                ctx.fillRect(x, y, baseCellSize, baseCellSize)
 
                 break
             }
@@ -2538,7 +2538,7 @@ class ArchipeladokuBoard extends HTMLElement {
                 ctx.fillStyle = spriteState === 'hover' ? colors.cellTunnelHover[this.colorScheme]
                     : spriteState === 'active' ? colors.cellTunnelActive[this.colorScheme]
                     : colors.cellTunnel[this.colorScheme]
-                ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                ctx.fillRect(x, y, baseCellSize, baseCellSize)
 
                 break
             }
@@ -2549,14 +2549,14 @@ class ArchipeladokuBoard extends HTMLElement {
                 const sourceX = (bgNumber - 1) * spriteSize
                 const sourceY = getSpriteY(spriteSize, spriteType, spriteState)
                 const cellKey = `${row},${col}`
-                const cx = x + this.cellSize / 2
-                const cy = y + this.cellSize / 2
+                const cx = x + baseCellSize / 2
+                const cy = y + baseCellSize / 2
 
                 if (spriteType === 'userValue' && colorMap != this.oldColorMap) {
                     ctx.fillStyle = spriteState === 'hover' ? colors.cellBgHover[this.colorScheme]
                         : spriteState === 'active' ? colors.cellBgActive[this.colorScheme]
                         : colors.cellBg[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 if (cell.type === 'single') {
@@ -2579,8 +2579,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
@@ -2593,8 +2593,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2605,7 +2605,7 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
+                            baseCellSize,
                             cx,
                             cy,
                             easing.easeOut(appearProgress)
@@ -2619,8 +2619,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
                 } else {
@@ -2639,8 +2639,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
 
@@ -2652,7 +2652,7 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
+                            baseCellSize,
                             cx,
                             cy,
                             easing.easeOut(appearProgress)
@@ -2666,8 +2666,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
                 }
@@ -2679,7 +2679,7 @@ class ArchipeladokuBoard extends HTMLElement {
                     ctx.fillStyle = spriteState === 'hover' ? colors.cellBgHover[this.colorScheme]
                         : spriteState === 'active' ? colors.cellBgActive[this.colorScheme]
                         : colors.cellBg[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 const cellKey = `${row},${col}`
@@ -2740,7 +2740,7 @@ class ArchipeladokuBoard extends HTMLElement {
             return
         }
 
-        const cellSizeWithGap = this.cellSize + this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
         const spriteSize = this.getSpriteSize()
         const x = (col - 1) * cellSizeWithGap
         const y = (row - 1) * cellSizeWithGap
@@ -2753,7 +2753,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
                 if (cell.dimmed) {
                     ctx.fillStyle = colors.cellDimmed[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 break
@@ -2761,7 +2761,7 @@ class ArchipeladokuBoard extends HTMLElement {
             case 'hidden': {
                 if (cell.dimmed) {
                     ctx.fillStyle = colors.cellDimmed[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 break
@@ -2774,8 +2774,8 @@ class ArchipeladokuBoard extends HTMLElement {
                 const sourceX = (cell.number - 1) * spriteSize
                 const sourceY = getSpriteY(spriteSize, spriteType, numberState)
                 const cellKey = `${row},${col}`
-                const cx = x + this.cellSize / 2
-                const cy = y + this.cellSize / 2
+                const cx = x + baseCellSize / 2
+                const cy = y + baseCellSize / 2
 
                 if (cell.type === 'single') {
                     this.drawDisappearingCandidates(ctx, cellKey, x, y, spriteSize)
@@ -2796,8 +2796,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
@@ -2810,8 +2810,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2822,7 +2822,7 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
+                            baseCellSize,
                             cx,
                             cy,
                             easing.easeOut(appearProgress)
@@ -2836,8 +2836,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
                 } else {
@@ -2857,8 +2857,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
@@ -2871,8 +2871,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2883,7 +2883,7 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
+                            baseCellSize,
                             cx,
                             cy,
                             easing.easeOut(appearProgress)
@@ -2897,8 +2897,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
                 }
@@ -2909,7 +2909,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
                 if (cell.dimmed) {
                     ctx.fillStyle = colors.cellDimmed[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 break
@@ -2937,7 +2937,7 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
+                            baseCellSize,
                             subCx,
                             subCy,
                             easing.easeOut(appearProgress)
@@ -2951,8 +2951,8 @@ class ArchipeladokuBoard extends HTMLElement {
                             spriteSize,
                             x,
                             y,
-                            this.cellSize,
-                            this.cellSize
+                            baseCellSize,
+                            baseCellSize
                         )
                     }
 
@@ -2969,7 +2969,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
                 if (cell.dimmed) {
                     ctx.fillStyle = colors.cellDimmed[this.colorScheme]
-                    ctx.fillRect(x, y, this.cellSize, this.cellSize)
+                    ctx.fillRect(x, y, baseCellSize, baseCellSize)
                 }
 
                 break
@@ -2984,28 +2984,28 @@ class ArchipeladokuBoard extends HTMLElement {
         col: number,
         contextCells: [number, number][],
     ) {
-        const cellX = (col - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
-        const cellY = (row - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
+        const cellX = (col - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
+        const cellY = (row - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
 
         ctx.strokeStyle = colors.textError[this.colorScheme]
         ctx.lineWidth = 4
 
         for (const [contextRow, contextCol] of contextCells) {
-            const contextX = (contextCol - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
-            const contextY = (contextRow - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
+            const contextX = (contextCol - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
+            const contextY = (contextRow - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
             const angle = Math.atan2(contextY - cellY, contextX - cellX)
             const startAngle = angle - Math.PI / 6
             const endAngle = angle + Math.PI / 6
 
             ctx.beginPath()
             ctx.moveTo(
-                cellX + Math.cos(startAngle) * (this.cellSize / 2 * 0.85),
-                cellY + Math.sin(startAngle) * (this.cellSize / 2 * 0.85)
+                cellX + Math.cos(startAngle) * (baseCellSize / 2 * 0.85),
+                cellY + Math.sin(startAngle) * (baseCellSize / 2 * 0.85)
             )
             ctx.arc(
                 cellX,
                 cellY,
-                this.cellSize / 2 * 0.85,
+                baseCellSize / 2 * 0.85,
                 startAngle,
                 endAngle
             )
@@ -3023,9 +3023,9 @@ class ArchipeladokuBoard extends HTMLElement {
     ) {
         const rows = this.blockRows
         const columns = this.blockCols
-        const size = this.cellSize
-        const cellX = (col - 1) * (this.cellSize + this.cellGap)
-        const cellY = (row - 1) * (this.cellSize + this.cellGap)
+        const size = baseCellSize
+        const cellX = (col - 1) * (baseCellSize + baseCellGap)
+        const cellY = (row - 1) * (baseCellSize + baseCellGap)
         const subX = cellX + size / (columns * 2) + this.candidateSubXMap.get(value)!
         const subY = cellY + size / (rows * 2) + this.candidateSubYMap.get(value)!
         const subSize = size / (columns * 2)
@@ -3034,8 +3034,8 @@ class ArchipeladokuBoard extends HTMLElement {
         ctx.lineWidth = 2
 
         for (const [contextRow, contextCol] of contextCells) {
-            const contextX = (contextCol - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
-            const contextY = (contextRow - 1) * (this.cellSize + this.cellGap) + this.cellSize / 2
+            const contextX = (contextCol - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
+            const contextY = (contextRow - 1) * (baseCellSize + baseCellGap) + baseCellSize / 2
             const angle = Math.atan2(contextY - subY, contextX - subX)
             const startAngle = angle - Math.PI / 6
             const endAngle = angle + Math.PI / 6
@@ -3063,8 +3063,8 @@ class ArchipeladokuBoard extends HTMLElement {
         col: number,
     ) {
         const effectsMap = this.cellShineEffects.get(`${row},${col}`)!
-        const cellX = (col - 1) * (this.cellSize + this.cellGap)
-        const cellY = (row - 1) * (this.cellSize + this.cellGap)
+        const cellX = (col - 1) * (baseCellSize + baseCellGap)
+        const cellY = (row - 1) * (baseCellSize + baseCellGap)
 
         for (const effects of effectsMap.values()) {
             this.renderShineEffect(
@@ -3094,7 +3094,7 @@ class ArchipeladokuBoard extends HTMLElement {
         y: number,
         offset: number
     ) {
-        const size = this.cellSize;
+        const size = baseCellSize;
 
         ctx.save();
 
@@ -3132,7 +3132,7 @@ class ArchipeladokuBoard extends HTMLElement {
         }
 
         const spriteSize = this.getSpriteSize()
-        const sparkleSize = this.cellSize * 0.3 * (0.2 + 0.8 * Math.sin(progress * Math.PI))
+        const sparkleSize = baseCellSize * 0.3 * (0.2 + 0.8 * Math.sin(progress * Math.PI))
 
         ctx.save()
 
@@ -3164,8 +3164,8 @@ class ArchipeladokuBoard extends HTMLElement {
         col: number,
     ) {
         const effects = this.cellShatterEffects.get(`${row},${col}`)
-        const cellX = (col - 1) * (this.cellSize + this.cellGap)
-        const cellY = (row - 1) * (this.cellSize + this.cellGap)
+        const cellX = (col - 1) * (baseCellSize + baseCellGap)
+        const cellY = (row - 1) * (baseCellSize + baseCellGap)
 
         if (effects.shardProgress > 0) {
             return
@@ -3186,8 +3186,8 @@ class ArchipeladokuBoard extends HTMLElement {
         col: number,
     ) {
         const effects = this.cellShatterEffects.get(`${row},${col}`)
-        const cellX = (col - 1) * (this.cellSize + this.cellGap)
-        const cellY = (row - 1) * (this.cellSize + this.cellGap)
+        const cellX = (col - 1) * (baseCellSize + baseCellGap)
+        const cellY = (row - 1) * (baseCellSize + baseCellGap)
 
         if (effects.shardProgress == 0) {
             return
@@ -3220,7 +3220,7 @@ class ArchipeladokuBoard extends HTMLElement {
         const spriteSize = this.getSpriteSize()
 
         ctx.fillStyle = colors.cellHidden[this.colorScheme]
-        ctx.fillRect(x, y, this.cellSize, this.cellSize)
+        ctx.fillRect(x, y, baseCellSize, baseCellSize)
 
         if (frame == 0) {
             return
@@ -3237,8 +3237,8 @@ class ArchipeladokuBoard extends HTMLElement {
             spriteSize,
             x,
             y,
-            this.cellSize,
-            this.cellSize
+            baseCellSize,
+            baseCellSize
         )
     }
 
@@ -3256,7 +3256,7 @@ class ArchipeladokuBoard extends HTMLElement {
             return
         }
 
-        const size = this.cellSize
+        const size = baseCellSize
         const spriteSize = this.getSpriteSize()
         const sourceX = getSpriteX(spriteSize, 'shard', shard)
         const sourceY = getSpriteY(spriteSize, 'shard', shard)
@@ -3346,16 +3346,16 @@ class ArchipeladokuBoard extends HTMLElement {
 
         const row = this.selectedCell.row
         const col = this.selectedCell.col
-        const cellSizeWithGap = this.cellSize + this.cellGap
-        const centerX = (col - 1) * cellSizeWithGap + this.cellSize / 2
-        const centerY = (row - 1) * cellSizeWithGap + this.cellSize / 2
+        const cellSizeWithGap = baseCellSize + baseCellGap
+        const centerX = (col - 1) * cellSizeWithGap + baseCellSize / 2
+        const centerY = (row - 1) * cellSizeWithGap + baseCellSize / 2
         const blockSizeRadius = {
-            4: this.cellSize * 1.6,
-            6: this.cellSize * 2.2,
-            8: this.cellSize * 2.2,
-            9: this.cellSize * 2.2,
-            12: this.cellSize * 2.8,
-            16: this.cellSize * 3.2,
+            4: baseCellSize * 1.6,
+            6: baseCellSize * 2.2,
+            8: baseCellSize * 2.2,
+            9: baseCellSize * 2.2,
+            12: baseCellSize * 2.8,
+            16: baseCellSize * 3.2,
         }
         const innerRadius = blockSizeRadius[this.blockSize as keyof typeof blockSizeRadius]
             * this.tunnelVisionTrapRadius
@@ -3417,8 +3417,8 @@ class ArchipeladokuBoard extends HTMLElement {
             fCtx.fillRect(particle.x, particle.y, particle.size, particle.size / dpr)
         }
 
-        const viewportX = -this.viewport.x / this.viewport.scale - this.cellGap
-        const viewportY = -this.viewport.y / this.viewport.scale - this.cellGap
+        const viewportX = -this.viewport.x / this.viewport.scale - baseCellGap
+        const viewportY = -this.viewport.y / this.viewport.scale - baseCellGap
 
         ctx.save()
         ctx.globalCompositeOperation = this.colorScheme === 'dark' ? 'lighter' : 'source-over'
@@ -3445,9 +3445,9 @@ class ArchipeladokuBoard extends HTMLElement {
         endCol: number,
     ) {
         const spriteSize = this.getSpriteSize()
-        const cellSizeWithGap = this.cellSize + this.cellGap
-        const viewportX = -this.viewport.x / this.viewport.scale - this.cellGap
-        const viewportY = -this.viewport.y / this.viewport.scale - this.cellGap
+        const cellSizeWithGap = baseCellSize + baseCellGap
+        const viewportX = -this.viewport.x / this.viewport.scale - baseCellGap
+        const viewportY = -this.viewport.y / this.viewport.scale - baseCellGap
         const sourceX = getSpriteX(spriteSize, 'selection')
         const sourceY = getSpriteY(spriteSize, 'selection')
 
@@ -3457,10 +3457,10 @@ class ArchipeladokuBoard extends HTMLElement {
             0,
             this.rowHeaderCanvas.width,
             this.rowHeaderCanvas.height,
-            viewportX - this.headerCanvasPadding,
-            -this.headerCanvasPadding,
-            this.cellSize + this.headerCanvasPadding * 2,
-            cellSizeWithGap * this.boardRows - this.cellGap + this.headerCanvasPadding * 2
+            viewportX - headerCanvasPadding,
+            -headerCanvasPadding,
+            baseCellSize + headerCanvasPadding * 2,
+            cellSizeWithGap * this.boardRows - baseCellGap + headerCanvasPadding * 2
         )
         if (this.selectedCell) {
             const selX = (this.selectedCell.col - 1) * cellSizeWithGap
@@ -3472,10 +3472,10 @@ class ArchipeladokuBoard extends HTMLElement {
                 sourceY,
                 spriteSize * 3,
                 spriteSize * 3,
-                viewportX - this.cellSize - (this.borderWidth - this.cellGap),
-                selY - this.cellSize,
-                this.cellSize * 3,
-                this.cellSize * 3
+                viewportX - baseCellSize - (baseBorderWidth - baseCellGap),
+                selY - baseCellSize,
+                baseCellSize * 3,
+                baseCellSize * 3
             )
         }
 
@@ -3485,10 +3485,10 @@ class ArchipeladokuBoard extends HTMLElement {
             0,
             this.colHeaderCanvas.width,
             this.colHeaderCanvas.height,
-            -this.headerCanvasPadding,
-            viewportY - this.headerCanvasPadding,
-            cellSizeWithGap * this.boardCols - this.cellGap + this.headerCanvasPadding * 2,
-            this.cellSize + this.headerCanvasPadding * 2
+            -headerCanvasPadding,
+            viewportY - headerCanvasPadding,
+            cellSizeWithGap * this.boardCols - baseCellGap + headerCanvasPadding * 2,
+            baseCellSize + headerCanvasPadding * 2
         )
 
         if (this.selectedCell) {
@@ -3501,10 +3501,10 @@ class ArchipeladokuBoard extends HTMLElement {
                 sourceY,
                 spriteSize * 3,
                 spriteSize * 3,
-                selX - this.cellSize,
-                viewportY - this.cellSize - (this.borderWidth - this.cellGap),
-                this.cellSize * 3,
-                this.cellSize * 3
+                selX - baseCellSize,
+                viewportY - baseCellSize - (baseBorderWidth - baseCellGap),
+                baseCellSize * 3,
+                baseCellSize * 3
             )
         }
     }
@@ -3523,7 +3523,7 @@ class ArchipeladokuBoard extends HTMLElement {
         const ctx = this.spriteCtx
         const canvas = this.spriteCanvas
 
-        const cellSize = this.cellSize * this.spriteScale
+        const cellSize = baseCellSize * this.spriteScale
         const columns = Math.max(this.blockSize, 9)
         const rows = 15
 
@@ -3695,7 +3695,7 @@ class ArchipeladokuBoard extends HTMLElement {
         y: number,
         value: number,
     ) {
-        const size = this.cellSize
+        const size = baseCellSize
         const rows = this.blockRows
         const columns = this.blockCols
         const subX = x + size / (columns * 2) + this.candidateSubXMap.get(value)!
@@ -3875,11 +3875,11 @@ class ArchipeladokuBoard extends HTMLElement {
         const rowCtx = this.rowHeaderCtx
 
         const dpr = window.devicePixelRatio || 1
-        const cellSize = this.cellSize * this.spriteScale
-        const cellGap = this.cellGap * this.spriteScale
-        const borderWidth = this.borderWidth * this.spriteScale
-        const cellSizeWithGap = (this.cellSize + this.cellGap) * this.spriteScale
-        const padding = this.headerCanvasPadding * this.spriteScale
+        const cellSize = baseCellSize * this.spriteScale
+        const cellGap = baseCellGap * this.spriteScale
+        const borderWidth = baseBorderWidth * this.spriteScale
+        const cellSizeWithGap = (baseCellSize + baseCellGap) * this.spriteScale
+        const padding = headerCanvasPadding * this.spriteScale
 
         const spriteSize = this.getSpriteSize()
         const fontSize = cellSize * 0.5
@@ -4005,7 +4005,7 @@ class ArchipeladokuBoard extends HTMLElement {
 
 
     getSpriteSize(): number {
-        return this.cellSize * this.spriteScale * (window.devicePixelRatio || 1)
+        return baseCellSize * this.spriteScale * (window.devicePixelRatio || 1)
     }
 
 

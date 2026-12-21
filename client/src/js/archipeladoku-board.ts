@@ -10,6 +10,8 @@ interface BoardData {
     colorScheme: string
     discoTrap: boolean
     tunnelVisionTrap: boolean
+    candidateShuffleTrap: boolean
+    spinTrap: boolean
     fireworks: boolean
     animationsEnabled: boolean
     candidateLayout: number
@@ -253,11 +255,16 @@ const numberOffset = 0.05
 const baseCellSize = 48
 const baseCellGap = 1
 const baseBorderWidth = 3
+const spritePadding = 10
 const headerCanvasPadding = 16
 const minScale = 0.1
 const maxScale = 4
 const friction = 0.97
 const flingSpeed = 4
+const candidateShuffleInterval = 2000
+const candidateShuffleDuration = 600
+const spinInterval = 1000
+const spinDuration = 800
 
 
 interface Area {
@@ -302,6 +309,14 @@ const crackPaths = [
     [[0.00, 1.00], [0.25, 1], [0.15, 0.85], [0.40, 0.75], [0.50, 0.50]],
     [[0.00, 0.00], [0.00, 0.55], [0.15, 0.45], [0.35, 0.55], [0.50, 0.50]],
 ]
+
+
+interface CandidateMotion {
+    slot: number
+    fromX: number
+    fromY: number
+    progress: number
+}
 
 
 interface Spotlight {
@@ -401,6 +416,21 @@ const spriteOffsets = {
 } as const
 
 
+function getSpritePadding(spriteSize: number): number {
+    return spritePadding * spriteSize / baseCellSize
+}
+
+
+function getSpriteSizeWithPadding(spriteSize: number): number {
+    return spriteSize + getSpritePadding(spriteSize) * 2
+}
+
+
+function getSpriteOrigin(spriteSize: number, index: number): number {
+    return index * getSpriteSizeWithPadding(spriteSize) + getSpritePadding(spriteSize)
+}
+
+
 function getSpriteX(
     spriteSize: number,
     baseKey: keyof typeof spriteOffsets.base,
@@ -409,7 +439,7 @@ function getSpriteX(
     const baseOffset = spriteOffsets.base[baseKey].x
     const stateOffset = stateKey ? spriteOffsets.state[stateKey].x : 0
 
-    return (baseOffset + stateOffset) * spriteSize
+    return getSpriteOrigin(spriteSize, baseOffset + stateOffset)
 }
 
 
@@ -421,7 +451,7 @@ function getSpriteY(
     const baseOffset = spriteOffsets.base[baseKey].y
     const stateOffset = stateKey ? spriteOffsets.state[stateKey].y : 0
 
-    return (baseOffset + stateOffset) * spriteSize
+    return getSpriteOrigin(spriteSize, baseOffset + stateOffset)
 }
 
 
@@ -576,6 +606,11 @@ class ArchipeladokuBoard extends HTMLElement {
     candidateSubXMap: Map<number, number> = new Map()
     candidateSubYMap: Map<number, number> = new Map()
     candidateSubSize: number = 0
+    candidateShuffleTrap: boolean = false
+    spinTrap: boolean = false
+    numberSpinAngles: Map<number, number> = new Map()
+    lastSpunNumber: number = 0
+    candidateMotion: Map<number, CandidateMotion> = new Map()
     fireworkAnimationCounter: number = 0
     fireworkFadeCounter: number = 0
     fireworkParticleCounter: number = 0
@@ -777,6 +812,10 @@ class ArchipeladokuBoard extends HTMLElement {
             this.fireworks = false
             this.discoTrap = false
             this.tunnelVisionTrap = false
+            this.candidateShuffleTrap = false
+            this.candidateMotion.clear()
+            this.spinTrap = false
+            this.numberSpinAngles.clear()
             this.numberAppearProgress.clear()
             this.numberDisappearProgress.clear()
             this.candidateAppearProgress.clear()
@@ -801,6 +840,22 @@ class ArchipeladokuBoard extends HTMLElement {
         } else if (this.tunnelVisionTrap && !value.tunnelVisionTrap) {
             this.tunnelVisionTrap = false
             this.stopTunnelVisionTrapAnimation()
+        }
+
+        if (!this.candidateShuffleTrap && value.candidateShuffleTrap && this.animationsEnabled) {
+            this.candidateShuffleTrap = true
+            this.startCandidateShuffleTrapAnimation()
+        } else if (this.candidateShuffleTrap && !value.candidateShuffleTrap) {
+            this.candidateShuffleTrap = false
+            this.stopCandidateShuffleTrapAnimation()
+        }
+
+        if (!this.spinTrap && value.spinTrap && this.animationsEnabled) {
+            this.spinTrap = true
+            this.startSpinTrapAnimation()
+        } else if (this.spinTrap && !value.spinTrap) {
+            this.spinTrap = false
+            this.stopSpinTrapAnimation()
         }
 
         if (!this.fireworks && value.fireworks && this.animationsEnabled) {
@@ -1408,6 +1463,174 @@ class ArchipeladokuBoard extends HTMLElement {
     }
 
 
+    startSpinTrapAnimation() {
+        this.addAnimation({
+            id: 'spin-trap-timer',
+            startTime: performance.now(),
+            duration: spinInterval,
+            loop: true,
+            onUpdate: () => {},
+            onComplete: () => this.spinRandomNumber(),
+        })
+    }
+
+
+    stopSpinTrapAnimation() {
+        this.animations.delete('spin-trap-timer')
+    }
+
+
+    spinRandomNumber() {
+        if (this.blockSize < 2) {
+            return
+        }
+
+        let number = 1 + Math.floor(Math.random() * (this.blockSize - 1))
+        if (number >= this.lastSpunNumber) {
+            number += 1
+        }
+        this.lastSpunNumber = number
+
+        this.addAnimation({
+            id: `spin-trap-spin-${number}`,
+            startTime: performance.now(),
+            duration: spinDuration,
+            onUpdate: (t: number) => {
+                this.numberSpinAngles.set(number, easing.easeInOutQuad(t) * Math.PI * 2)
+            },
+            onComplete: () => {
+                this.numberSpinAngles.delete(number)
+            },
+        })
+    }
+
+
+    getCandidateSubX(number: number): number {
+        const motion = this.candidateMotion.get(number)
+
+        if (!motion) {
+            return this.candidateSubXMap.get(number)!
+        }
+
+        const targetX = this.candidateSubXMap.get(motion.slot)!
+
+        return motion.fromX + (targetX - motion.fromX) * easing.easeInOutQuad(motion.progress)
+    }
+
+
+    getCandidateSubY(number: number): number {
+        const motion = this.candidateMotion.get(number)
+
+        if (!motion) {
+            return this.candidateSubYMap.get(number)!
+        }
+
+        const targetY = this.candidateSubYMap.get(motion.slot)!
+
+        return motion.fromY + (targetY - motion.fromY) * easing.easeInOutQuad(motion.progress)
+    }
+
+
+    getCandidateSpriteOffset(number: number): [number, number] {
+        if (this.candidateMotion.size === 0) {
+            return [0, 0]
+        }
+
+        return [
+            this.getCandidateSubX(number) - this.candidateSubXMap.get(number)!,
+            this.getCandidateSubY(number) - this.candidateSubYMap.get(number)!,
+        ]
+    }
+
+
+    startCandidateTransition(targets: Map<number, number>, duration: number) {
+        for (let number = 1; number <= this.blockSize; number++) {
+            const motion = this.candidateMotion.get(number)
+            const slot = targets.get(number) ?? motion?.slot ?? number
+
+            this.candidateMotion.set(number, {
+                slot,
+                fromX: this.getCandidateSubX(number),
+                fromY: this.getCandidateSubY(number),
+                progress: 0,
+            })
+        }
+
+        this.addAnimation({
+            id: 'candidate-shuffle-move',
+            startTime: performance.now(),
+            duration,
+            onUpdate: (t: number) => {
+                for (const motion of this.candidateMotion.values()) {
+                    motion.progress = t
+                }
+            },
+            onComplete: () => {
+                if (!this.candidateShuffleTrap) {
+                    this.candidateMotion.clear()
+                }
+            },
+        })
+    }
+
+
+    startCandidateShuffleTrapAnimation() {
+        const remaining: number[] = []
+        for (let number = 1; number <= this.blockSize; number++) {
+            remaining.push(number)
+        }
+
+        const targets = new Map<number, number>()
+        for (let number = 1; number <= this.blockSize; number++) {
+            const index = Math.floor(Math.random() * remaining.length)
+            targets.set(number, remaining.splice(index, 1)[0]!)
+        }
+
+        this.startCandidateTransition(targets, candidateShuffleDuration)
+
+        this.addAnimation({
+            id: 'candidate-shuffle-timer',
+            startTime: performance.now(),
+            duration: candidateShuffleInterval,
+            loop: true,
+            onUpdate: () => {},
+            onComplete: () => this.swapRandomCandidates(),
+        })
+    }
+
+
+    stopCandidateShuffleTrapAnimation() {
+        this.animations.delete('candidate-shuffle-timer')
+
+        const targets = new Map<number, number>()
+        for (let number = 1; number <= this.blockSize; number++) {
+            targets.set(number, number)
+        }
+
+        this.startCandidateTransition(targets, candidateShuffleDuration)
+    }
+
+
+    swapRandomCandidates() {
+        if (this.blockSize < 2) {
+            return
+        }
+
+        const first = 1 + Math.floor(Math.random() * this.blockSize)
+        let second = 1 + Math.floor(Math.random() * (this.blockSize - 1))
+        if (second >= first) {
+            second += 1
+        }
+
+        const targets = new Map<number, number>([
+            [first, this.candidateMotion.get(second)?.slot ?? second],
+            [second, this.candidateMotion.get(first)?.slot ?? first],
+        ])
+
+        this.startCandidateTransition(targets, candidateShuffleDuration)
+    }
+
+
     startFireworksTimer() {
         if (!this.fireworks) {
             return
@@ -1667,8 +1890,8 @@ class ArchipeladokuBoard extends HTMLElement {
                 })
             } else if (oldCell.type === 'candidates') {
                 for (const n of oldCell.numbers) {
-                    const subX = this.candidateSubXMap.get(n) ?? 0
-                    const subY = this.candidateSubYMap.get(n) ?? 0
+                    const subX = this.getCandidateSubX(n)
+                    const subY = this.getCandidateSubY(n)
                     const startX = cellX + subX + this.candidateSubSize / 2
                     const startY = cellY + subY + this.candidateSubSize / 2
                     const distSq = (startX - holeX) ** 2 + (startY - holeY) ** 2
@@ -2257,7 +2480,7 @@ class ArchipeladokuBoard extends HTMLElement {
             }
 
             const bgNumber = this.colorMap.get(num.number) ?? num.number
-            const bgSourceX = (bgNumber - 1) * spriteSize
+            const bgSourceX = getSpriteOrigin(spriteSize, bgNumber - 1)
             const bgSourceY = getSpriteY(spriteSize, 'userValue', 'none')
 
             if (num.isCandidate) {
@@ -2268,33 +2491,29 @@ class ArchipeladokuBoard extends HTMLElement {
                 ctx.save()
                 ctx.translate(currentX, currentY)
                 ctx.scale(scale, scale)
-                ctx.drawImage(
-                    this.spriteCanvas,
+                this.drawSprite(
+                    ctx,
                     bgSourceX,
                     bgSourceY,
                     spriteSize,
-                    spriteSize,
                     -halfSubSize,
                     -halfSubSize,
-                    this.candidateSubSize,
                     this.candidateSubSize,
                 )
                 ctx.restore()
 
-                const digitSourceX = (num.number - 1) * spriteSize
+                const digitSourceX = getSpriteOrigin(spriteSize, num.number - 1)
                 const digitSourceY = getSpriteY(spriteSize, 'candidateNumber', 'none')
                 ctx.save()
                 ctx.translate(currentX, currentY)
                 ctx.scale(scale, scale)
-                ctx.drawImage(
-                    this.spriteCanvas,
+                this.drawSprite(
+                    ctx,
                     digitSourceX,
                     digitSourceY,
                     spriteSize,
-                    spriteSize,
                     -(subXRel + halfSubSize),
                     -(subYRel + halfSubSize),
-                    baseCellSize,
                     baseCellSize,
                 )
                 ctx.restore()
@@ -2304,38 +2523,60 @@ class ArchipeladokuBoard extends HTMLElement {
                 ctx.save()
                 ctx.translate(currentX, currentY)
                 ctx.scale(scale, scale)
-                ctx.drawImage(
-                    this.spriteCanvas,
+                this.drawSprite(
+                    ctx,
                     bgSourceX,
                     bgSourceY,
                     spriteSize,
-                    spriteSize,
                     -halfSize,
                     -halfSize,
-                    baseCellSize,
                     baseCellSize,
                 )
                 ctx.restore()
 
-                const digitSourceX = (num.number - 1) * spriteSize
+                const digitSourceX = getSpriteOrigin(spriteSize, num.number - 1)
                 const digitSourceY = getSpriteY(spriteSize, 'userValueNumber', 'none')
                 ctx.save()
                 ctx.translate(currentX, currentY)
                 ctx.scale(scale, scale)
-                ctx.drawImage(
-                    this.spriteCanvas,
+                this.drawSprite(
+                    ctx,
                     digitSourceX,
                     digitSourceY,
                     spriteSize,
-                    spriteSize,
                     -halfSize,
                     -halfSize,
-                    baseCellSize,
                     baseCellSize,
                 )
                 ctx.restore()
             }
         }
+    }
+
+
+    drawSprite(
+        ctx: CanvasRenderingContext2D,
+        sourceX: number,
+        sourceY: number,
+        sourceSize: number,
+        destX: number,
+        destY: number,
+        destSize: number,
+    ) {
+        const sourcePadding = getSpritePadding(sourceSize)
+        const destPadding = getSpritePadding(destSize)
+
+        ctx.drawImage(
+            this.spriteCanvas,
+            sourceX - sourcePadding,
+            sourceY - sourcePadding,
+            sourceSize + sourcePadding * 2,
+            sourceSize + sourcePadding * 2,
+            destX - destPadding,
+            destY - destPadding,
+            destSize + destPadding * 2,
+            destSize + destPadding * 2,
+        )
     }
 
 
@@ -2355,7 +2596,34 @@ class ArchipeladokuBoard extends HTMLElement {
         ctx.translate(pivotX, pivotY)
         ctx.scale(scale, scale)
         ctx.translate(-pivotX, -pivotY)
-        ctx.drawImage(this.spriteCanvas, sourceX, sourceY, sourceSize, sourceSize, destX, destY, destSize, destSize)
+        this.drawSprite(ctx, sourceX, sourceY, sourceSize, destX, destY, destSize)
+        ctx.restore()
+    }
+
+
+    drawRotatedImage(
+        ctx: CanvasRenderingContext2D,
+        sourceX: number,
+        sourceY: number,
+        sourceSize: number,
+        destX: number,
+        destY: number,
+        destSize: number,
+        pivotX: number,
+        pivotY: number,
+        angle: number,
+    ) {
+        if (angle === 0) {
+            this.drawSprite(ctx, sourceX, sourceY, sourceSize, destX, destY, destSize)
+
+            return
+        }
+
+        ctx.save()
+        ctx.translate(pivotX, pivotY)
+        ctx.rotate(angle)
+        ctx.translate(-pivotX, -pivotY)
+        this.drawSprite(ctx, sourceX, sourceY, sourceSize, destX, destY, destSize)
         ctx.restore()
     }
 
@@ -2374,7 +2642,7 @@ class ArchipeladokuBoard extends HTMLElement {
             return
         }
         const bgNumber = colorMap?.get(entry.value) ?? entry.value
-        const sourceX = (bgNumber - 1) * spriteSize
+        const sourceX = getSpriteOrigin(spriteSize, bgNumber - 1)
         const sourceY = getSpriteY(spriteSize, 'userValue', spriteState)
         const cx = x + baseCellSize / 2
         const cy = y + baseCellSize / 2
@@ -2408,10 +2676,10 @@ class ArchipeladokuBoard extends HTMLElement {
         }
         for (const [number, progress] of disappearMap) {
             const bgNumber = colorMap?.get(number) ?? number
-            const sourceX = (bgNumber - 1) * spriteSize
+            const sourceX = getSpriteOrigin(spriteSize, bgNumber - 1)
             const sourceY = getSpriteY(spriteSize, 'userValue', spriteState)
-            const subX = x + this.candidateSubXMap.get(number)!
-            const subY = y + this.candidateSubYMap.get(number)!
+            const subX = x + this.getCandidateSubX(number)
+            const subY = y + this.getCandidateSubY(number)
             const cx = subX + this.candidateSubSize / 2
             const cy = subY + this.candidateSubSize / 2
             this.drawScaledImage(
@@ -2434,7 +2702,7 @@ class ArchipeladokuBoard extends HTMLElement {
         if (!entry) {
             return
         }
-        const sourceX = (entry.value - 1) * spriteSize
+        const sourceX = getSpriteOrigin(spriteSize, entry.value - 1)
         const sourceY = getSpriteY(spriteSize, 'userValueNumber', 'none')
         const cx = x + baseCellSize / 2
         const cy = y + baseCellSize / 2
@@ -2465,17 +2733,18 @@ class ArchipeladokuBoard extends HTMLElement {
             return
         }
         for (const [number, progress] of disappearMap) {
-            const sourceX = (number - 1) * spriteSize
+            const sourceX = getSpriteOrigin(spriteSize, number - 1)
             const sourceY = getSpriteY(spriteSize, 'candidateNumber', 'none')
-            const cx = x + this.candidateSubXMap.get(number)! + this.candidateSubSize / 2
-            const cy = y + this.candidateSubYMap.get(number)! + this.candidateSubSize / 2
+            const [offsetX, offsetY] = this.getCandidateSpriteOffset(number)
+            const cx = x + this.getCandidateSubX(number) + this.candidateSubSize / 2
+            const cy = y + this.getCandidateSubY(number) + this.candidateSubSize / 2
             this.drawScaledImage(
                 ctx,
                 sourceX,
                 sourceY,
                 spriteSize,
-                x,
-                y,
+                x + offsetX,
+                y + offsetY,
                 baseCellSize,
                 cx,
                 cy,
@@ -2546,7 +2815,7 @@ class ArchipeladokuBoard extends HTMLElement {
             case 'single': {
                 const spriteType = cell.type === 'given' ? 'given' : 'userValue'
                 const bgNumber = colorMap?.get(cell.number) ?? cell.number
-                const sourceX = (bgNumber - 1) * spriteSize
+                const sourceX = getSpriteOrigin(spriteSize, bgNumber - 1)
                 const sourceY = getSpriteY(spriteSize, spriteType, spriteState)
                 const cellKey = `${row},${col}`
                 const cx = x + baseCellSize / 2
@@ -2567,34 +2836,30 @@ class ArchipeladokuBoard extends HTMLElement {
 
                     if (disappearEntry) {
                         const disappearBgNumber = colorMap?.get(disappearEntry.value) ?? disappearEntry.value
-                        const disappearSrcX = (disappearBgNumber - 1) * spriteSize
+                        const disappearSrcX = getSpriteOrigin(spriteSize, disappearBgNumber - 1)
                         const disappearSrcY = getSpriteY(spriteSize, 'userValue', spriteState)
                         ctx.save()
                         ctx.globalAlpha = easing.easeIn(1 - disappearEntry.progress)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             disappearSrcX,
                             disappearSrcY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
                         ctx.globalAlpha = easing.easeOut(appearProgress ?? 1)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2611,16 +2876,14 @@ class ArchipeladokuBoard extends HTMLElement {
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                     }
                 } else {
@@ -2629,18 +2892,16 @@ class ArchipeladokuBoard extends HTMLElement {
 
                     if (disappearEntry) {
                         const disappearBgNumber = colorMap?.get(disappearEntry.value) ?? disappearEntry.value
-                        const disappearSourceX = (disappearBgNumber - 1) * spriteSize
+                        const disappearSourceX = getSpriteOrigin(spriteSize, disappearBgNumber - 1)
                         const disappearSourceY = getSpriteY(spriteSize, 'userValue', 'none')
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             disappearSourceX,
                             disappearSourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                     }
 
@@ -2658,16 +2919,14 @@ class ArchipeladokuBoard extends HTMLElement {
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                     }
                 }
@@ -2689,10 +2948,10 @@ class ArchipeladokuBoard extends HTMLElement {
 
                 for (const number of cell.numbers) {
                     const bgNumber = colorMap?.get(number) ?? number
-                    const sourceX = (bgNumber - 1) * spriteSize
+                    const sourceX = getSpriteOrigin(spriteSize, bgNumber - 1)
                     const sourceY = getSpriteY(spriteSize, 'userValue', spriteState)
-                    const subX = x + this.candidateSubXMap.get(number)!
-                    const subY = y + this.candidateSubYMap.get(number)!
+                    const subX = x + this.getCandidateSubX(number)
+                    const subY = y + this.getCandidateSubY(number)
                     const subCx = subX + this.candidateSubSize / 2
                     const subCy = subY + this.candidateSubSize / 2
 
@@ -2711,16 +2970,14 @@ class ArchipeladokuBoard extends HTMLElement {
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             subX,
                             subY,
                             this.candidateSubSize,
-                            this.candidateSubSize
                         )
                     }
                 }
@@ -2771,7 +3028,7 @@ class ArchipeladokuBoard extends HTMLElement {
                 const spriteType = cell.type === 'given' ? 'givenNumber' : 'userValueNumber'
                 const cellError = this.cellErrors.get(`${row},${col}`)
                 const numberState = cellError ? 'error' : 'none'
-                const sourceX = (cell.number - 1) * spriteSize
+                const sourceX = getSpriteOrigin(spriteSize, cell.number - 1)
                 const sourceY = getSpriteY(spriteSize, spriteType, numberState)
                 const cellKey = `${row},${col}`
                 const cx = x + baseCellSize / 2
@@ -2784,34 +3041,30 @@ class ArchipeladokuBoard extends HTMLElement {
                     const appearProgress = this.numberAppearProgress.get(cellKey)
 
                     if (disappearEntry) {
-                        const disappearSrcX = (disappearEntry.value - 1) * spriteSize
+                        const disappearSrcX = getSpriteOrigin(spriteSize, disappearEntry.value - 1)
                         const disappearSrcY = getSpriteY(spriteSize, 'userValueNumber', 'none')
                         ctx.save()
                         ctx.globalAlpha = easing.easeIn(1 - disappearEntry.progress)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             disappearSrcX,
                             disappearSrcY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
                         ctx.globalAlpha = easing.easeOut(appearProgress ?? 1)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2828,16 +3081,17 @@ class ArchipeladokuBoard extends HTMLElement {
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawRotatedImage(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
+                            cx,
+                            cy,
+                            this.numberSpinAngles.get(cell.number) ?? 0
                         )
                     }
                 } else {
@@ -2845,34 +3099,30 @@ class ArchipeladokuBoard extends HTMLElement {
                     const disappearEntry = this.numberDisappearProgress.get(cellKey)
 
                     if (disappearEntry) {
-                        const disappearSourceX = (disappearEntry.value - 1) * spriteSize
+                        const disappearSourceX = getSpriteOrigin(spriteSize, disappearEntry.value - 1)
                         const disappearSourceY = getSpriteY(spriteSize, 'userValueNumber', 'none')
                         ctx.save()
                         ctx.globalAlpha = easing.easeIn(1 - disappearEntry.progress)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             disappearSourceX,
                             disappearSourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                         ctx.save()
                         ctx.globalAlpha = easing.easeOut(appearProgress ?? 1)
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawSprite(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
                         )
                         ctx.restore()
                     } else if (appearProgress !== undefined) {
@@ -2889,16 +3139,17 @@ class ArchipeladokuBoard extends HTMLElement {
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawRotatedImage(
+                            ctx,
                             sourceX,
                             sourceY,
-                            spriteSize,
                             spriteSize,
                             x,
                             y,
                             baseCellSize,
-                            baseCellSize
+                            cx,
+                            cy,
+                            this.numberSpinAngles.get(cell.number) ?? 0
                         )
                     }
                 }
@@ -2923,10 +3174,11 @@ class ArchipeladokuBoard extends HTMLElement {
                 for (const number of cell.numbers) {
                     const cellError = this.cellErrors.get(`${row},${col},${number}`)
                     const numberState = cellError ? 'error' : 'none'
-                    const sourceX = (number - 1) * spriteSize
+                    const sourceX = getSpriteOrigin(spriteSize, number - 1)
                     const sourceY = getSpriteY(spriteSize, 'candidateNumber', numberState)
-                    const subCx = x + this.candidateSubXMap.get(number)! + this.candidateSubSize / 2
-                    const subCy = y + this.candidateSubYMap.get(number)! + this.candidateSubSize / 2
+                    const [offsetX, offsetY] = this.getCandidateSpriteOffset(number)
+                    const subCx = x + this.getCandidateSubX(number) + this.candidateSubSize / 2
+                    const subCy = y + this.getCandidateSubY(number) + this.candidateSubSize / 2
 
                     const appearProgress = appearMap?.get(number)
                     if (appearProgress !== undefined) {
@@ -2935,24 +3187,25 @@ class ArchipeladokuBoard extends HTMLElement {
                             sourceX,
                             sourceY,
                             spriteSize,
-                            x,
-                            y,
+                            x + offsetX,
+                            y + offsetY,
                             baseCellSize,
                             subCx,
                             subCy,
                             easing.easeOut(appearProgress)
                         )
                     } else {
-                        ctx.drawImage(
-                            this.spriteCanvas,
+                        this.drawRotatedImage(
+                            ctx,
                             sourceX,
                             sourceY,
                             spriteSize,
-                            spriteSize,
-                            x,
-                            y,
+                            x + offsetX,
+                            y + offsetY,
                             baseCellSize,
-                            baseCellSize
+                            subCx,
+                            subCy,
+                            this.numberSpinAngles.get(number) ?? 0
                         )
                     }
 
@@ -3026,8 +3279,8 @@ class ArchipeladokuBoard extends HTMLElement {
         const size = baseCellSize
         const cellX = (col - 1) * (baseCellSize + baseCellGap)
         const cellY = (row - 1) * (baseCellSize + baseCellGap)
-        const subX = cellX + size / (columns * 2) + this.candidateSubXMap.get(value)!
-        const subY = cellY + size / (rows * 2) + this.candidateSubYMap.get(value)!
+        const subX = cellX + size / (columns * 2) + this.getCandidateSubX(value)
+        const subY = cellY + size / (rows * 2) + this.getCandidateSubY(value)
         const subSize = size / (columns * 2)
 
         ctx.strokeStyle = colors.textError[this.colorScheme]
@@ -3142,16 +3395,14 @@ class ArchipeladokuBoard extends HTMLElement {
 
         ctx.globalAlpha = 0.5 + 0.5 * Math.sin(progress * Math.PI)
 
-        ctx.drawImage(
-            this.spriteCanvas,
+        this.drawSprite(
+            ctx,
             getSpriteX(spriteSize, 'sparkle'),
             getSpriteY(spriteSize, 'sparkle'),
-            spriteSize,
             spriteSize,
             x - (sparkleSize / 2),
             y - (sparkleSize / 2),
             sparkleSize,
-            sparkleSize
         )
 
         ctx.restore()
@@ -3229,16 +3480,14 @@ class ArchipeladokuBoard extends HTMLElement {
         const sourceX = getSpriteX(spriteSize, 'crack')
         const sourceY = getSpriteY(spriteSize, 'crack', frame)
 
-        ctx.drawImage(
-            this.spriteCanvas,
+        this.drawSprite(
+            ctx,
             sourceX,
             sourceY,
-            spriteSize,
             spriteSize,
             x,
             y,
             baseCellSize,
-            baseCellSize
         )
     }
 
@@ -3279,16 +3528,14 @@ class ArchipeladokuBoard extends HTMLElement {
 
         ctx.globalAlpha = progress > 0.75 ? 1 - ((progress - 0.75) * 4) : 1
 
-        ctx.drawImage(
-            this.spriteCanvas,
+        this.drawSprite(
+            ctx,
             sourceX,
             sourceY,
-            spriteSize,
             spriteSize,
             x + offsetX,
             y + offsetY,
             size,
-            size
         )
 
         ctx.restore()
@@ -3524,13 +3771,15 @@ class ArchipeladokuBoard extends HTMLElement {
         const canvas = this.spriteCanvas
 
         const cellSize = baseCellSize * this.spriteScale
+        const sizeWithPadding = getSpriteSizeWithPadding(cellSize)
         const columns = Math.max(this.blockSize, 9)
         const rows = 15
 
-        canvas.width = cellSize * dpr * columns
-        canvas.height = cellSize * dpr * rows
-        canvas.style.width = `${cellSize * columns}px`
-        canvas.style.height = `${cellSize * rows}px`
+
+        canvas.width = Math.ceil(sizeWithPadding * dpr * columns)
+        canvas.height = Math.ceil(sizeWithPadding * dpr * rows)
+        canvas.style.width = `${sizeWithPadding * columns}px`
+        canvas.style.height = `${sizeWithPadding * rows}px`
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
 
         const spriteX = (
@@ -3543,7 +3792,7 @@ class ArchipeladokuBoard extends HTMLElement {
         ) => getSpriteY(cellSize, baseKey, stateKey)
 
         for (let number = 1; number <= this.blockSize; number++) {
-            const x = (number - 1) * cellSize
+            const x = getSpriteOrigin(cellSize, number - 1)
 
             this.renderGivenSprite(ctx, x, spriteY('given'), cellSize, number, 'regular')
             this.renderGivenSprite(ctx, x, spriteY('given', 'hover'), cellSize, number, 'hover')
@@ -3698,8 +3947,8 @@ class ArchipeladokuBoard extends HTMLElement {
         const size = baseCellSize
         const rows = this.blockRows
         const columns = this.blockCols
-        const subX = x + size / (columns * 2) + this.candidateSubXMap.get(value)!
-        const subY = y + size / (rows * 2) + this.candidateSubYMap.get(value)!
+        const subX = x + size / (columns * 2) + this.getCandidateSubX(value)
+        const subY = y + size / (rows * 2) + this.getCandidateSubY(value)
 
         ctx.fillStyle = colors.cellDimmed[this.colorScheme]
         ctx.beginPath()

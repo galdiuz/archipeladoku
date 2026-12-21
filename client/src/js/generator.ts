@@ -37,6 +37,7 @@ interface GenerateLocalArgs {
     blockSize: number
     boardsPerCluster?: number
     bundleSize: number
+    candidateShuffleTrapRatio: number
     difficulty: number
     disabledLocations: string[]
     discoTrapRatio: number
@@ -48,6 +49,7 @@ interface GenerateLocalArgs {
     seed: number
     solveRandomCellRatio: number
     solveSelectedCellRatio: number
+    spinTrapRatio: number
     tunnelVisionTrapRatio: number
 }
 
@@ -203,6 +205,8 @@ const solveSelectedCellId = 201
 const emojiTrapId = 401
 const discoTrapId = 402
 const tunnelVisionTrapId = 403
+const candidateShuffleTrapId = 404
+const spinTrapId = 405
 const nothingId = 99
 
 
@@ -880,6 +884,8 @@ function addFillers(
     ratios.set(emojiTrapId, args.emojiTrapRatio)
     ratios.set(discoTrapId, args.discoTrapRatio)
     ratios.set(tunnelVisionTrapId, args.tunnelVisionTrapRatio)
+    ratios.set(candidateShuffleTrapId, args.candidateShuffleTrapRatio)
+    ratios.set(spinTrapId, args.spinTrapRatio)
 
     const fillerCounts = new Map<number, number>()
 

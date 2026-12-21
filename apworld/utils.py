@@ -137,6 +137,8 @@ def get_filler_counts(options, total_fillers: int) -> dict[str, int]:
         "Emoji Trap": options.emoji_trap_ratio.value,
         "Disco Trap": options.disco_trap_ratio.value,
         "Tunnel Vision Trap": options.tunnel_vision_trap_ratio.value,
+        "Candidate Shuffle Trap": options.candidate_shuffle_trap_ratio.value,
+        "Spin Trap": options.spin_trap_ratio.value,
     }
     fillers = {}
 
@@ -515,13 +517,15 @@ item_name_to_id = {
     "Emoji Trap": 401,
     "Disco Trap": 402,
     "Tunnel Vision Trap": 403,
+    "Candidate Shuffle Trap": 404,
+    "Spin Trap": 405,
     # 1001-1450: Block Bundle Items, added below
     # 1xxxyyy: Block Items, row xxx, col yyy, added below
 }
 item_name_groups = {
     "Blocks": {"Progressive Block"},
     "Items": {"Solve Random Cell", "Remove Random Candidate", "Solve Selected Cell"},
-    "Traps": {"Emoji Trap", "Disco Trap", "Tunnel Vision Trap"},
+    "Traps": {"Emoji Trap", "Disco Trap", "Tunnel Vision Trap", "Candidate Shuffle Trap", "Spin Trap"},
 }
 for bundle_index in range(max_bundles):
     item_name_to_id[bundle_item_name(bundle_index)] = bundle_id(bundle_index)

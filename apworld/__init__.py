@@ -573,6 +573,8 @@ class ArchipeladokuWorld(World):
             "Emoji Trap": self.options.emoji_trap_ratio.value,
             "Disco Trap": self.options.disco_trap_ratio.value,
             "Tunnel Vision Trap": self.options.tunnel_vision_trap_ratio.value,
+            "Candidate Shuffle Trap": self.options.candidate_shuffle_trap_ratio.value,
+            "Spin Trap": self.options.spin_trap_ratio.value,
             "Nothing": self.get_nothing_weight(),
         }
 

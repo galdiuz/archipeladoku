@@ -95,6 +95,7 @@ type alias Model =
     , cacheDataPackages : Bool
     , candidateLayout : Int
     , candidateMode : Bool
+    , candidateShuffleTrap : TrapModel
     , cellBlocks : Dict ( Int, Int ) (List Area)
     , cellBoards : Dict ( Int, Int ) (List Area)
     , cellCols : Dict ( Int, Int ) (List Area)
@@ -110,26 +111,14 @@ type alias Model =
     , deathLinkTriggers : Int
     , disabledLocations : Set String
     , disabledLocationsChecked : Set String
-    , discoTrapDebugQueued : Int
+    , discoTrap : TrapModel
     , discoTrapMap : Dict Int Int
-    , discoTrapMax : Int
     , discoTrapOffset : Int
-    , discoTrapRatio : Int
-    , discoTrapRatioInput : String
-    , discoTrapReceived : Int
-    , discoTrapTimer : Int
-    , discoTrapTriggers : Int
     , difficulty : Int
     , duplicateProgression : Int
     , duplicateProgressionInput : String
-    , emojiTrapDebugQueued : Int
+    , emojiTrap : TrapModel
     , emojiTrapMap : Dict Int String
-    , emojiTrapMax : Int
-    , emojiTrapRatio : Int
-    , emojiTrapRatioInput : String
-    , emojiTrapReceived : Int
-    , emojiTrapTimer : Int
-    , emojiTrapTriggers : Int
     , emojiTrapVariant : EmojiTrapVariant
     , errors : Dict ( Int, Int ) CellError
     , fireworkOnNothing : Bool
@@ -205,17 +194,12 @@ type alias Model =
     , solveSelectedCellReceived : Int
     , solveSelectedCellUsed : Int
     , solvedLocations : Set Int
+    , spinTrap : TrapModel
     , timezone : Time.Zone
     , toastMessages : List ToastMessage
     , trapDuration : Int
     , trapsWaitForActivity : Bool
-    , tunnelVisionTrapDebugQueued : Int
-    , tunnelVisionTrapMax : Int
-    , tunnelVisionTrapRatio : Int
-    , tunnelVisionTrapRatioInput : String
-    , tunnelVisionTrapReceived : Int
-    , tunnelVisionTrapTimer : Int
-    , tunnelVisionTrapTriggers : Int
+    , tunnelVisionTrap : TrapModel
     , undoStack : List (Dict ( Int, Int ) CellValue)
     , unlockedBlocks : Set ( Int, Int )
     , unlockMap : Dict Int Item
@@ -253,9 +237,6 @@ type Msg
     | DeathLinkTriggered Decode.Value
     | DifficultyChanged Int
     | DisabledLocationChanged String Bool
-    | DiscoTrapRatioChanged Int
-    | DiscoTrapRatioInputBlurred
-    | DiscoTrapRatioInputChanged String
     | DuplicateProgressionChanged Int
     | DuplicateProgressionInputBlurred
     | DuplicateProgressionInputChanged String
@@ -263,9 +244,6 @@ type Msg
     | BundleSizeInputBlurred
     | BundleSizeInputChanged String
     | CreateHintsWhenScoutingChanged Bool
-    | EmojiTrapRatioChanged Int
-    | EmojiTrapRatioInputBlurred
-    | EmojiTrapRatioInputChanged String
     | EmojiTrapVariantChanged String
     | EnableAnimationsChanged Bool
     | EnableDeathLinkChanged Bool
@@ -359,14 +337,12 @@ type Msg
     | ToggleMessageFilterMenuPressed
     | TrapDurationChanged String
     | TrapGateChecked Time.Posix
+    | TrapRatioChanged TrapKind Int
+    | TrapRatioInputBlurred TrapKind
+    | TrapRatioInputChanged TrapKind String
     | TrapsWaitForActivityChanged Bool
-    | TriggerDiscoTrapPressed
-    | TriggerEmojiTrapPressed
     | TriggerFireworksPressed
-    | TriggerTunnelVisionTrapPressed
-    | TunnelVisionTrapRatioChanged Int
-    | TunnelVisionTrapRatioInputBlurred
-    | TunnelVisionTrapRatioInputChanged String
+    | TriggerTrapPressed TrapKind
     | UndoPressed
     | UnlockSelectedBlockPressed
     | ZoomInPressed
@@ -409,6 +385,7 @@ init flagsValue =
       , cacheDataPackages = True
       , candidateLayout = 0
       , candidateMode = False
+      , candidateShuffleTrap = initialTrapModel
       , cellBlocks = Dict.empty
       , cellBoards = Dict.empty
       , cellCols = Dict.empty
@@ -424,26 +401,14 @@ init flagsValue =
       , deathLinkTriggers = 0
       , disabledLocations = Set.empty
       , disabledLocationsChecked = Set.empty
-      , discoTrapDebugQueued = 0
+      , discoTrap = initialTrapModel
       , discoTrapMap = Dict.empty
-      , discoTrapMax = 0
       , discoTrapOffset = 0
-      , discoTrapRatio = 20
-      , discoTrapRatioInput = "20"
-      , discoTrapReceived = 0
-      , discoTrapTimer = 0
-      , discoTrapTriggers = 0
       , difficulty = 2
       , duplicateProgression = 0
       , duplicateProgressionInput = "0"
-      , emojiTrapDebugQueued = 0
+      , emojiTrap = initialTrapModel
       , emojiTrapMap = Dict.empty
-      , emojiTrapMax = 0
-      , emojiTrapRatio = 20
-      , emojiTrapRatioInput = "20"
-      , emojiTrapReceived = 0
-      , emojiTrapTimer = 0
-      , emojiTrapTriggers = 0
       , emojiTrapVariant = EmojiTrapRandom
       , errors = Dict.empty
       , fireworkOnNothing = True
@@ -524,17 +489,12 @@ init flagsValue =
       , solveSelectedCellReceived = 0
       , solveSelectedCellUsed = 0
       , solvedLocations = Set.empty
+      , spinTrap = initialTrapModel
       , timezone = Time.utc
       , toastMessages = []
       , trapDuration = 60
       , trapsWaitForActivity = True
-      , tunnelVisionTrapDebugQueued = 0
-      , tunnelVisionTrapMax = 0
-      , tunnelVisionTrapRatio = 20
-      , tunnelVisionTrapRatioInput = "20"
-      , tunnelVisionTrapReceived = 0
-      , tunnelVisionTrapTimer = 0
-      , tunnelVisionTrapTriggers = 0
+      , tunnelVisionTrap = initialTrapModel
       , undoStack = []
       , unlockedBlocks = Set.empty
       , unlockMap = Dict.empty
@@ -676,18 +636,15 @@ update msg model =
             )
 
         CancelTrapsPressed ->
-            ( { model
-                | discoTrapDebugQueued = 0
-                , discoTrapTimer = 0
-                , discoTrapTriggers = max model.discoTrapTriggers model.discoTrapReceived
-                , emojiTrapDebugQueued = 0
-                , emojiTrapTimer = 0
-                , emojiTrapTriggers = max model.emojiTrapTriggers model.emojiTrapReceived
-                , fireworksTimer = 0
-                , tunnelVisionTrapDebugQueued = 0
-                , tunnelVisionTrapTimer = 0
-                , tunnelVisionTrapTriggers = max model.tunnelVisionTrapTriggers model.tunnelVisionTrapReceived
-              }
+            ( { model | fireworksTimer = 0 }
+                |> mapAllTrapModels
+                    (\trap ->
+                        { trap
+                            | debugQueued = 0
+                            , timer = 0
+                            , triggers = max trap.triggers trap.received
+                        }
+                    )
             , Cmd.none
             )
                 |> andThen updateBoardData
@@ -881,40 +838,6 @@ update msg model =
             , Cmd.none
             )
 
-        DiscoTrapRatioChanged value ->
-            ( { model
-                | discoTrapRatio = value
-                , discoTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        DiscoTrapRatioInputBlurred ->
-            let
-                value : Int
-                value =
-                    model.discoTrapRatioInput
-                        |> String.toInt
-                        |> Maybe.withDefault model.discoTrapRatio
-                        |> clamp 0 maxRatio
-            in
-            ( { model
-                | discoTrapRatio = value
-                , discoTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        DiscoTrapRatioInputChanged value ->
-            ( { model
-                | discoTrapRatio =
-                    String.toInt value
-                        |> Maybe.withDefault model.discoTrapRatio
-                , discoTrapRatioInput = value
-              }
-            , Cmd.none
-            )
-
         DuplicateProgressionChanged value ->
             ( { model
                 | duplicateProgression = value
@@ -980,40 +903,6 @@ update msg model =
                     String.toInt value
                         |> Maybe.withDefault model.bundleSize
                 , bundleSizeInput = value
-              }
-            , Cmd.none
-            )
-
-        EmojiTrapRatioChanged value ->
-            ( { model
-                | emojiTrapRatio = value
-                , emojiTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        EmojiTrapRatioInputBlurred ->
-            let
-                value : Int
-                value =
-                    model.emojiTrapRatioInput
-                        |> String.toInt
-                        |> Maybe.withDefault model.emojiTrapRatio
-                        |> clamp 0 maxRatio
-            in
-            ( { model
-                | emojiTrapRatio = value
-                , emojiTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        EmojiTrapRatioInputChanged value ->
-            ( { model
-                | emojiTrapRatio =
-                    String.toInt value
-                        |> Maybe.withDefault model.emojiTrapRatio
-                , emojiTrapRatioInput = value
               }
             , Cmd.none
             )
@@ -1621,18 +1510,20 @@ update msg model =
                     , blockSize = model.blockSize
                     , boardsPerCluster = model.boardsPerCluster
                     , bundleSize = model.bundleSize
+                    , candidateShuffleTrapRatio = model.candidateShuffleTrap.ratio
                     , difficulty = model.difficulty
                     , disabledLocations = Set.toList model.disabledLocationsChecked
-                    , discoTrapRatio = model.discoTrapRatio
+                    , discoTrapRatio = model.discoTrap.ratio
                     , duplicateProgression = model.duplicateProgression
-                    , emojiTrapRatio = model.emojiTrapRatio
+                    , emojiTrapRatio = model.emojiTrap.ratio
                     , numberOfBoards = model.numberOfBoards
                     , progression = model.progression
                     , removeRandomCandidateRatio = model.removeRandomCandidateRatio
                     , seed = model.seedInput
                     , solveRandomCellRatio = model.solveRandomCellRatio
                     , solveSelectedCellRatio = model.solveSelectedCellRatio
-                    , tunnelVisionTrapRatio = model.tunnelVisionTrapRatio
+                    , spinTrapRatio = model.spinTrap.ratio
+                    , tunnelVisionTrapRatio = model.tunnelVisionTrap.ratio
                     }
                 )
             )
@@ -1809,7 +1700,7 @@ update msg model =
                             [ TextualMessageNode "Used "
                             , removeRandomCandidateNode
                             , TextualMessageNode " item to remove candidate "
-                            , TextualMessageNode (numberToString { model | emojiTrapTimer = 0 } number)
+                            , TextualMessageNode (plainNumberToString number)
                             , TextualMessageNode " from "
                             , cellLocationNode cell
                             ]
@@ -1910,27 +1801,9 @@ update msg model =
 
         SecondPassed ->
             ( { model
-                | discoTrapTimer =
-                    if model.discoTrapTimer > 0 then
-                        model.discoTrapTimer - 1
-
-                    else
-                        0
-                , emojiTrapTimer =
-                    if model.emojiTrapTimer > 0 then
-                        model.emojiTrapTimer - 1
-
-                    else
-                        0
-                , fireworksTimer =
+                | fireworksTimer =
                     if model.fireworksTimer > 0 then
                         model.fireworksTimer - 1
-
-                    else
-                        0
-                , tunnelVisionTrapTimer =
-                    if model.tunnelVisionTrapTimer > 0 then
-                        model.tunnelVisionTrapTimer - 1
 
                     else
                         0
@@ -1945,11 +1818,12 @@ update msg model =
                                     Nothing
                             )
               }
+                |> mapAllTrapModels (\trap -> { trap | timer = max 0 (trap.timer - 1) })
             , Cmd.none
             )
                 |> andThen
                     (\m ->
-                        if m.discoTrapTimer > 0 && modBy 2 m.discoTrapTimer == 0 then
+                        if m.discoTrap.timer > 0 && modBy 2 m.discoTrap.timer == 0 then
                             updateDiscoTrapMap m
 
                         else
@@ -2376,68 +2250,56 @@ update msg model =
             else
                 ( model, Cmd.none )
 
+        TrapRatioChanged kind value ->
+            ( mapTrapModel kind
+                (\trap -> { trap | ratio = value, ratioInput = String.fromInt value })
+                model
+            , Cmd.none
+            )
+
+        TrapRatioInputBlurred kind ->
+            let
+                value : Int
+                value =
+                    (trapModel kind model).ratioInput
+                        |> String.toInt
+                        |> Maybe.withDefault (trapModel kind model).ratio
+                        |> clamp 0 maxRatio
+            in
+            ( mapTrapModel kind
+                (\trap -> { trap | ratio = value, ratioInput = String.fromInt value })
+                model
+            , Cmd.none
+            )
+
+        TrapRatioInputChanged kind value ->
+            ( mapTrapModel kind
+                (\trap ->
+                    { trap
+                        | ratio = String.toInt value |> Maybe.withDefault trap.ratio
+                        , ratioInput = value
+                    }
+                )
+                model
+            , Cmd.none
+            )
+
         TrapsWaitForActivityChanged value ->
             ( { model | trapsWaitForActivity = value }
             , setLocalStorage ( "apdk-traps-wait-for-activity", if value then "1" else "0" )
             )
                 |> andThenIf (not value) releasePendingTraps
 
-        TriggerDiscoTrapPressed ->
-            ( { model | discoTrapDebugQueued = model.discoTrapDebugQueued + 1 }
-            , Cmd.none
-            )
-                |> andThen (triggerOrDefer releasePendingTraps)
-
-        TriggerEmojiTrapPressed ->
-            ( { model | emojiTrapDebugQueued = model.emojiTrapDebugQueued + 1 }
-            , Cmd.none
-            )
-                |> andThen (triggerOrDefer releasePendingTraps)
-
         TriggerFireworksPressed ->
             ( { model | fireworksTimer = model.trapDuration }
             , Cmd.none
             )
 
-        TriggerTunnelVisionTrapPressed ->
-            ( { model | tunnelVisionTrapDebugQueued = model.tunnelVisionTrapDebugQueued + 1 }
+        TriggerTrapPressed kind ->
+            ( mapTrapModel kind (\trap -> { trap | debugQueued = trap.debugQueued + 1 }) model
             , Cmd.none
             )
                 |> andThen (triggerOrDefer releasePendingTraps)
-
-        TunnelVisionTrapRatioChanged value ->
-            ( { model
-                | tunnelVisionTrapRatio = value
-                , tunnelVisionTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        TunnelVisionTrapRatioInputBlurred ->
-            let
-                value : Int
-                value =
-                    model.tunnelVisionTrapRatioInput
-                        |> String.toInt
-                        |> Maybe.withDefault model.tunnelVisionTrapRatio
-                        |> clamp 0 maxRatio
-            in
-            ( { model
-                | tunnelVisionTrapRatio = value
-                , tunnelVisionTrapRatioInput = String.fromInt value
-              }
-            , Cmd.none
-            )
-
-        TunnelVisionTrapRatioInputChanged value ->
-            ( { model
-                | tunnelVisionTrapRatio =
-                    String.toInt value
-                        |> Maybe.withDefault model.tunnelVisionTrapRatio
-                , tunnelVisionTrapRatioInput = value
-              }
-            , Cmd.none
-            )
 
         UndoPressed ->
             case model.undoStack of
@@ -2565,6 +2427,7 @@ type alias GenerateArgs =
     , blockSize : Int
     , boardsPerCluster : Int
     , bundleSize : Int
+    , candidateShuffleTrapRatio : Int
     , difficulty : Int
     , disabledLocations : List String
     , discoTrapRatio : Int
@@ -2576,6 +2439,7 @@ type alias GenerateArgs =
     , seed : Int
     , solveRandomCellRatio : Int
     , solveSelectedCellRatio : Int
+    , spinTrapRatio : Int
     , tunnelVisionTrapRatio : Int
     }
 
@@ -2621,6 +2485,8 @@ type Item
     | DiscoTrap
     | EmojiTrap
     | TunnelVisionTrap
+    | CandidateShuffleTrap
+    | SpinTrap
     | NothingItem
 
 
@@ -2763,6 +2629,25 @@ type EmojiTrapVariant
     | EmojiTrapRandom
 
 
+type alias TrapModel =
+    { debugQueued : Int
+    , max : Int
+    , ratio : Int
+    , ratioInput : String
+    , received : Int
+    , timer : Int
+    , triggers : Int
+    }
+
+
+type TrapKind
+    = CandidateShuffle
+    | Disco
+    | Emoji
+    | Spin
+    | TunnelVision
+
+
 type alias PackedBoardCells =
     { coordinates : List Int
     , current : List Int
@@ -2781,6 +2666,7 @@ type alias SavedGame =
     { blockSize : Int
     , bundleBlocks : Dict Int (List ( Int, Int ))
     , bundleSize : Int
+    , candidateShuffleTrapTriggers : Int
     , coordinates : List Int
     , current : List Int
     , disabledLocations : Set String
@@ -2800,6 +2686,7 @@ type alias SavedGame =
     , solveSelectedCellReceived : Int
     , solveSelectedCellUsed : Int
     , solvedLocations : Set Int
+    , spinTrapTriggers : Int
     , timestamp : Time.Posix
     , tunnelVisionTrapTriggers : Int
     , unlockMap : Dict Int Item
@@ -2825,6 +2712,8 @@ type alias YamlOptions =
     , emojiTrapRatio : Maybe Int
     , discoTrapRatio : Maybe Int
     , tunnelVisionTrapRatio : Maybe Int
+    , candidateShuffleTrapRatio : Maybe Int
+    , spinTrapRatio : Maybe Int
     , preFillNothingsPercent : Maybe Int
     , progressionBalancing : Maybe Int
     }
@@ -3142,6 +3031,7 @@ encodeGenerateArgs args =
         , ( "blockSize", Encode.int args.blockSize )
         , ( "boardsPerCluster", Encode.int args.boardsPerCluster )
         , ( "bundleSize", Encode.int args.bundleSize )
+        , ( "candidateShuffleTrapRatio", Encode.int args.candidateShuffleTrapRatio )
         , ( "difficulty", Encode.int args.difficulty )
         , ( "disabledLocations", Encode.list Encode.string args.disabledLocations )
         , ( "discoTrapRatio", Encode.int args.discoTrapRatio )
@@ -3153,6 +3043,7 @@ encodeGenerateArgs args =
         , ( "seed", Encode.int args.seed )
         , ( "solveRandomCellRatio", Encode.int args.solveRandomCellRatio )
         , ( "solveSelectedCellRatio", Encode.int args.solveSelectedCellRatio )
+        , ( "spinTrapRatio", Encode.int args.spinTrapRatio )
         , ( "tunnelVisionTrapRatio", Encode.int args.tunnelVisionTrapRatio )
         ]
 
@@ -3469,9 +3360,11 @@ buildOptionsYaml model =
                     , ( "solve_selected_cell_ratio", yamlRecordValue <| String.fromInt model.solveSelectedCellRatio )
                     , ( "solve_random_cell_ratio", yamlRecordValue <| String.fromInt model.solveRandomCellRatio )
                     , ( "remove_random_candidate_ratio", yamlRecordValue <| String.fromInt model.removeRandomCandidateRatio )
-                    , ( "emoji_trap_ratio", yamlRecordValue <| String.fromInt model.emojiTrapRatio )
-                    , ( "disco_trap_ratio", yamlRecordValue <| String.fromInt model.discoTrapRatio )
-                    , ( "tunnel_vision_trap_ratio", yamlRecordValue <| String.fromInt model.tunnelVisionTrapRatio )
+                    , ( "emoji_trap_ratio", yamlRecordValue <| String.fromInt model.emojiTrap.ratio )
+                    , ( "disco_trap_ratio", yamlRecordValue <| String.fromInt model.discoTrap.ratio )
+                    , ( "tunnel_vision_trap_ratio", yamlRecordValue <| String.fromInt model.tunnelVisionTrap.ratio )
+                    , ( "candidate_shuffle_trap_ratio", yamlRecordValue <| String.fromInt model.candidateShuffleTrap.ratio )
+                    , ( "spin_trap_ratio", yamlRecordValue <| String.fromInt model.spinTrap.ratio )
                     , ( "pre_fill_nothings_percent", yamlRecordValue <| String.fromInt model.preFillNothingsPercent )
                     , ( "death_link", yamlRecordValue (if model.deathLinkInput then "true" else "false") )
                     , ( "local_items", Yaml.Encode.list Yaml.Encode.string [] )
@@ -3690,6 +3583,8 @@ decodeOptionsYaml =
         |> Yaml.Decode.andMap (apdkField "emoji_trap_ratio" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "disco_trap_ratio" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "tunnel_vision_trap_ratio" decodeYamlOptionInt)
+        |> Yaml.Decode.andMap (apdkField "candidate_shuffle_trap_ratio" decodeYamlOptionInt)
+        |> Yaml.Decode.andMap (apdkField "spin_trap_ratio" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "pre_fill_nothings_percent" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "progression_balancing" decodeYamlOptionInt)
 
@@ -3754,8 +3649,10 @@ encodeData model =
         , ( "colorMap", encodeColorMap model )
         , ( "numberMap", encodeNumberMap model)
         , ( "colorScheme", Encode.string model.colorScheme )
-        , ( "discoTrap", Encode.bool (model.discoTrapTimer > 0) )
-        , ( "tunnelVisionTrap", Encode.bool (model.tunnelVisionTrapTimer > 0) )
+        , ( "discoTrap", Encode.bool (model.discoTrap.timer > 0) )
+        , ( "tunnelVisionTrap", Encode.bool (model.tunnelVisionTrap.timer > 0) )
+        , ( "candidateShuffleTrap", Encode.bool (model.candidateShuffleTrap.timer > 0) )
+        , ( "spinTrap", Encode.bool (model.spinTrap.timer > 0) )
         , ( "fireworks", Encode.bool (model.fireworksTimer > 0) )
         , ( "animationsEnabled", Encode.bool model.animationsEnabled )
         , ( "candidateLayout", Encode.int model.candidateLayout )
@@ -4003,7 +3900,7 @@ encodeErrors errorsDict =
 
 encodeColorMap : Model -> Encode.Value
 encodeColorMap model =
-    if model.discoTrapTimer > 0 then
+    if model.discoTrap.timer > 0 then
         Encode.list
             (encodeTuple Encode.int Encode.int)
             (List.map
@@ -4017,7 +3914,7 @@ encodeColorMap model =
 
 encodeNumberMap : Model -> Encode.Value
 encodeNumberMap model =
-    if model.emojiTrapTimer > 0 then
+    if model.emojiTrap.timer > 0 then
         Encode.list
             (encodeTuple Encode.int Encode.string)
             (List.map
@@ -4040,11 +3937,12 @@ encodeSavedGame timestamp model =
         [ ( "blockSize", Encode.int model.blockSize )
         , ( "bundleBlocks", encodeBundleBlocks model.bundleBlocks )
         , ( "bundleSize", Encode.int model.bundleSize )
+        , ( "candidateShuffleTrapTriggers", Encode.int model.candidateShuffleTrap.triggers )
         , ( "coordinates", Encode.list Encode.int cells.coordinates )
         , ( "current", Encode.list Encode.int cells.current )
         , ( "disabledLocations", Encode.set Encode.string model.disabledLocations )
-        , ( "discoTrapTriggers", Encode.int model.discoTrapTriggers )
-        , ( "emojiTrapTriggers", Encode.int model.emojiTrapTriggers )
+        , ( "discoTrapTriggers", Encode.int model.discoTrap.triggers )
+        , ( "emojiTrapTriggers", Encode.int model.emojiTrap.triggers )
         , ( "gameIsLocal", Encode.bool model.gameIsLocal )
         , ( "locationScouting", Encode.string (locationScoutingToString model.locationScouting) )
         , ( "lockedBlocks", Encode.list (encodeTuple Encode.int Encode.int) model.lockedBlocks )
@@ -4059,8 +3957,9 @@ encodeSavedGame timestamp model =
         , ( "solveSelectedCellReceived", Encode.int model.solveSelectedCellReceived )
         , ( "solveSelectedCellUsed", Encode.int model.solveSelectedCellUsed )
         , ( "solvedLocations", Encode.list Encode.int (Set.toList model.solvedLocations) )
+        , ( "spinTrapTriggers", Encode.int model.spinTrap.triggers )
         , ( "timestamp", Encode.int (Time.posixToMillis timestamp) )
-        , ( "tunnelVisionTrapTriggers", Encode.int model.tunnelVisionTrapTriggers )
+        , ( "tunnelVisionTrapTriggers", Encode.int model.tunnelVisionTrap.triggers )
         , ( "unlockMap", encodeUnlockMap model.unlockMap )
         , ( "unlockedBlocks", Encode.list (encodeTuple Encode.int Encode.int) (Set.toList model.unlockedBlocks) )
         ]
@@ -4071,6 +3970,7 @@ savedGameDecoder =
     Field.require "blockSize" Decode.int <| \blockSize ->
     Field.optional "bundleBlocks" bundleBlocksSaveDecoder <| \bundleBlocks ->
     Field.optional "bundleSize" Decode.int <| \bundleSize ->
+    Field.optional "candidateShuffleTrapTriggers" Decode.int <| \candidateShuffleTrapTriggers ->
     Field.require "coordinates" (Decode.list Decode.int) <| \coordinates ->
     Field.require "current" (Decode.list Decode.int) <| \current ->
     Field.optional "disabledLocations" (Decode.list Decode.string) <| \disabledLocations ->
@@ -4090,6 +3990,7 @@ savedGameDecoder =
     Field.require "solveSelectedCellReceived" Decode.int <| \solveSelectedCellReceived ->
     Field.require "solveSelectedCellUsed" Decode.int <| \solveSelectedCellUsed ->
     Field.require "solvedLocations" (Decode.list Decode.int) <| \solvedLocations ->
+    Field.optional "spinTrapTriggers" Decode.int <| \spinTrapTriggers ->
     Field.require "timestamp" (Decode.map Time.millisToPosix Decode.int) <| \timestamp ->
     Field.optional "tunnelVisionTrapTriggers" Decode.int <| \tunnelVisionTrapTriggers ->
     Field.require "unlockMap" unlockMapDecoder <| \unlockMap ->
@@ -4098,6 +3999,7 @@ savedGameDecoder =
         { blockSize = blockSize
         , bundleBlocks = Maybe.withDefault Dict.empty bundleBlocks
         , bundleSize = Maybe.withDefault 1 bundleSize
+        , candidateShuffleTrapTriggers = Maybe.withDefault 0 candidateShuffleTrapTriggers
         , coordinates = coordinates
         , current = current
         , disabledLocations = Set.fromList (Maybe.withDefault [] disabledLocations)
@@ -4117,6 +4019,7 @@ savedGameDecoder =
         , solveSelectedCellReceived = solveSelectedCellReceived
         , solveSelectedCellUsed = solveSelectedCellUsed
         , solvedLocations = Set.fromList solvedLocations
+        , spinTrapTriggers = Maybe.withDefault 0 spinTrapTriggers
         , timestamp = timestamp
         , tunnelVisionTrapTriggers = Maybe.withDefault 0 tunnelVisionTrapTriggers
         , unlockMap = unlockMap
@@ -5391,35 +5294,20 @@ updateStateItem triggerAnimations item model =
             , Cmd.none
             )
 
+        CandidateShuffleTrap ->
+            receiveTrap CandidateShuffle model
+
         DiscoTrap ->
-            ( { model | discoTrapReceived = model.discoTrapReceived + 1 }
-                |> addMessageIf
-                    model.gameIsLocal
-                    LocalUnlockMessage
-                    [ TextualMessageNode "Unlocked a ", ItemMessageNode 4 "Disco Trap", TextualMessageNode "." ]
-            , Cmd.none
-            )
-                |> andThenIf (model.discoTrapReceived >= model.discoTrapTriggers) (triggerOrDefer triggerDiscoTrap)
+            receiveTrap Disco model
 
         EmojiTrap ->
-            ( { model | emojiTrapReceived = model.emojiTrapReceived + 1 }
-                |> addMessageIf
-                    model.gameIsLocal
-                    LocalUnlockMessage
-                    [ TextualMessageNode "Unlocked an ", ItemMessageNode 4 "Emoji Trap", TextualMessageNode "." ]
-            , Cmd.none
-            )
-                |> andThenIf (model.emojiTrapReceived >= model.emojiTrapTriggers) (triggerOrDefer triggerEmojiTrap)
+            receiveTrap Emoji model
+
+        SpinTrap ->
+            receiveTrap Spin model
 
         TunnelVisionTrap ->
-            ( { model | tunnelVisionTrapReceived = model.tunnelVisionTrapReceived + 1 }
-                |> addMessageIf
-                    model.gameIsLocal
-                    LocalUnlockMessage
-                    [ TextualMessageNode "Unlocked a ", ItemMessageNode 4 "Tunnel Vision Trap", TextualMessageNode "." ]
-            , Cmd.none
-            )
-                |> andThenIf (model.tunnelVisionTrapReceived >= model.tunnelVisionTrapTriggers) (triggerOrDefer triggerTunnelVisionTrap)
+            receiveTrap TunnelVision model
 
         NothingItem ->
             ( model
@@ -5604,7 +5492,7 @@ cellIsGiven model cell =
 
 cellIsHiddenByTunnelVision : Model -> ( Int, Int ) -> Bool
 cellIsHiddenByTunnelVision model ( row, col ) =
-    if model.tunnelVisionTrapTimer <= 0 then
+    if model.tunnelVisionTrap.timer <= 0 then
         False
 
     else
@@ -5736,11 +5624,17 @@ isMultiple cellValue =
 
 numberToString : Model -> Int -> String
 numberToString model number =
-    if model.emojiTrapTimer > 0 && Dict.member number model.emojiTrapMap then
+    if model.emojiTrap.timer > 0 && Dict.member number model.emojiTrapMap then
         Dict.get number model.emojiTrapMap
             |> Maybe.withDefault ""
 
-    else if number < 10 then
+    else
+        plainNumberToString number
+
+
+plainNumberToString : Int -> String
+plainNumberToString number =
+    if number < 10 then
         String.fromInt (number)
 
     else if number == 10 then
@@ -6766,6 +6660,12 @@ itemFromId id =
     else if id == 403 then
         TunnelVisionTrap
 
+    else if id == 404 then
+        CandidateShuffleTrap
+
+    else if id == 405 then
+        SpinTrap
+
     else
         NothingItem
 
@@ -6800,6 +6700,12 @@ itemToId item =
         TunnelVisionTrap ->
             403
 
+        CandidateShuffleTrap ->
+            404
+
+        SpinTrap ->
+            405
+
         NothingItem ->
             99
 
@@ -6812,6 +6718,8 @@ fillerItemSortOrder =
     , DiscoTrap
     , EmojiTrap
     , TunnelVisionTrap
+    , CandidateShuffleTrap
+    , SpinTrap
     , NothingItem
     ]
 
@@ -6878,6 +6786,12 @@ itemName item =
         TunnelVisionTrap ->
             "Tunnel Vision Trap"
 
+        CandidateShuffleTrap ->
+            "Candidate Shuffle Trap"
+
+        SpinTrap ->
+            "Spin Trap"
+
         NothingItem ->
             "Nothing"
 
@@ -6910,6 +6824,12 @@ itemClassification item =
             Trap
 
         TunnelVisionTrap ->
+            Trap
+
+        CandidateShuffleTrap ->
+            Trap
+
+        SpinTrap ->
             Trap
 
         NothingItem ->
@@ -6991,10 +6911,10 @@ isGameInput msg =
             False
 
 
-queuedTraps : Model -> Int -> Int -> Int -> Int
-queuedTraps model received triggers debugQueued =
+queuedTraps : Model -> TrapModel -> Int
+queuedTraps model trap =
     if model.trapsWaitForActivity then
-        max 0 (received - triggers) + debugQueued
+        max 0 (trap.received - trap.triggers) + trap.debugQueued
 
     else
         0
@@ -7029,24 +6949,36 @@ triggerOrDefer trigger model =
 
 clearDebugQueuedTraps : Model -> ( Model, Cmd Msg )
 clearDebugQueuedTraps model =
-    ( { model
-        | discoTrapDebugQueued = 0
-        , emojiTrapDebugQueued = 0
-        , tunnelVisionTrapDebugQueued = 0
-      }
+    ( mapAllTrapModels (\trap -> { trap | debugQueued = 0 }) model
     , Cmd.none
     )
 
 
 releasePendingTraps : Model -> ( Model, Cmd Msg )
 releasePendingTraps model =
+    let
+        pendingTriggers : List TrapKind
+        pendingTriggers =
+            List.concatMap
+                (\kind ->
+                    let
+                        trap : TrapModel
+                        trap =
+                            trapModel kind model
+                    in
+                    List.repeat (trap.received - trap.triggers) kind
+                )
+                allTrapKinds
+
+        debugStarts : List TrapKind
+        debugStarts =
+            List.concatMap
+                (\kind -> List.repeat (trapModel kind model).debugQueued kind)
+                allTrapKinds
+    in
     ( model, Cmd.none )
-        |> applyList (\_ -> triggerDiscoTrap) (List.range 1 (model.discoTrapReceived - model.discoTrapTriggers))
-        |> applyList (\_ -> triggerEmojiTrap) (List.range 1 (model.emojiTrapReceived - model.emojiTrapTriggers))
-        |> applyList (\_ -> triggerTunnelVisionTrap) (List.range 1 (model.tunnelVisionTrapReceived - model.tunnelVisionTrapTriggers))
-        |> applyList (\_ -> startDiscoTrap) (List.range 1 model.discoTrapDebugQueued)
-        |> applyList (\_ -> startEmojiTrap) (List.range 1 model.emojiTrapDebugQueued)
-        |> applyList (\_ -> startTunnelVisionTrap) (List.range 1 model.tunnelVisionTrapDebugQueued)
+        |> applyList triggerTrap pendingTriggers
+        |> applyList startTrap debugStarts
         |> andThen clearDebugQueuedTraps
 
 
@@ -7061,33 +6993,226 @@ trapTimerAfterTrigger model currentTimer =
 
 timers : Model -> List Int
 timers model =
-    [ model.discoTrapTimer
-    , model.emojiTrapTimer
-    , model.fireworksTimer
-    , model.tunnelVisionTrapTimer
+    List.append
+        (List.map
+            (\kind -> (trapModel kind model).timer)
+            allTrapKinds
+        )
+        [ model.fireworksTimer
+        ]
+
+
+initialTrapModel : TrapModel
+initialTrapModel =
+    { debugQueued = 0
+    , max = 0
+    , ratio = 20
+    , ratioInput = "20"
+    , received = 0
+    , timer = 0
+    , triggers = 0
+    }
+
+
+updateTrapModelFromSave : Int -> TrapModel -> TrapModel
+updateTrapModelFromSave triggers trap =
+    { trap | received = 0, triggers = triggers }
+
+
+allTrapKinds : List TrapKind
+allTrapKinds =
+    [ CandidateShuffle
+    , Disco
+    , Emoji
+    , Spin
+    , TunnelVision
     ]
 
 
-triggerDiscoTrap : Model -> ( Model, Cmd Msg )
-triggerDiscoTrap model =
-    startDiscoTrap { model | discoTrapTriggers = model.discoTrapTriggers + 1 }
+trapRatioHint : TrapKind -> String
+trapRatioHint kind =
+    case kind of
+        CandidateShuffle ->
+            "Ratio of Candidate Shuffle Trap items to number of boards. When received candidates will randomly swap position within their cell for a time."
+
+        Disco ->
+            "Ratio of Disco Trap items to number of boards. When received all cells will shift colors for a time."
+
+        Emoji ->
+            "Ratio of Emoji Trap items to number of boards. When received your numbers will be replaced with emojis for a time."
+
+        Spin ->
+            "Ratio of Spin Trap items to number of boards. When received your numbers will randomly spin around for a time."
+
+        TunnelVision ->
+            "Ratio of Tunnel Vision Trap items to number of boards. When received you will only be able to see a small area of the board for a time."
 
 
-startDiscoTrap : Model -> ( Model, Cmd Msg )
-startDiscoTrap model =
+trapKindToItem : TrapKind -> Item
+trapKindToItem kind =
+    case kind of
+        CandidateShuffle ->
+            CandidateShuffleTrap
+
+        Disco ->
+            DiscoTrap
+
+        Emoji ->
+            EmojiTrap
+
+        Spin ->
+            SpinTrap
+
+        TunnelVision ->
+            TunnelVisionTrap
+
+
+trapModel : TrapKind -> Model -> TrapModel
+trapModel kind model =
+    case kind of
+        CandidateShuffle ->
+            model.candidateShuffleTrap
+
+        Disco ->
+            model.discoTrap
+
+        Emoji ->
+            model.emojiTrap
+
+        Spin ->
+            model.spinTrap
+
+        TunnelVision ->
+            model.tunnelVisionTrap
+
+
+setTrapModel : TrapKind -> TrapModel -> Model -> Model
+setTrapModel kind trap model =
+    case kind of
+        CandidateShuffle ->
+            { model | candidateShuffleTrap = trap }
+
+        Disco ->
+            { model | discoTrap = trap }
+
+        Emoji ->
+            { model | emojiTrap = trap }
+
+        Spin ->
+            { model | spinTrap = trap }
+
+        TunnelVision ->
+            { model | tunnelVisionTrap = trap }
+
+
+mapTrapModel : TrapKind -> (TrapModel -> TrapModel) -> Model -> Model
+mapTrapModel kind fun model =
+    setTrapModel
+        kind
+        (fun (trapModel kind model))
+        model
+
+
+mapAllTrapModels : (TrapModel -> TrapModel) -> Model -> Model
+mapAllTrapModels fun model =
+    List.foldl
+        (\kind -> mapTrapModel kind fun)
+        model
+        allTrapKinds
+
+
+receiveTrap : TrapKind -> Model -> ( Model, Cmd Msg )
+receiveTrap kind model =
+    let
+        trap : TrapModel
+        trap =
+            trapModel kind model
+
+        name : String
+        name =
+            itemName (trapKindToItem kind)
+
+        article : String
+        article =
+            case kind of
+                CandidateShuffle ->
+                    "a"
+
+                Disco ->
+                    "a"
+
+                Emoji ->
+                    "an"
+
+                Spin ->
+                    "a"
+
+                TunnelVision ->
+                    "a"
+    in
+    ( mapTrapModel kind (\t -> { t | received = t.received + 1 }) model
+        |> addMessageIf
+            model.gameIsLocal
+            LocalUnlockMessage
+            [ TextualMessageNode ("Unlocked " ++ article ++ " "), ItemMessageNode 4 name, TextualMessageNode "." ]
+    , Cmd.none
+    )
+        |> andThenIf (trap.received >= trap.triggers) (triggerOrDefer (triggerTrap kind))
+
+
+triggerTrap : TrapKind -> Model -> ( Model, Cmd Msg )
+triggerTrap kind model =
+    mapTrapModel
+        kind
+        (\trap -> { trap | triggers = trap.triggers + 1 })
+        model
+        |> startTrap kind
+
+
+startTrap : TrapKind -> Model -> ( Model, Cmd Msg )
+startTrap kind model =
     let
         newTimer : Int
         newTimer =
-            trapTimerAfterTrigger model model.discoTrapTimer
+            trapTimerAfterTrigger model (trapModel kind model).timer
+
+        startedModel : Model
+        startedModel =
+            mapTrapModel
+                kind
+                (\trap -> { trap | max = newTimer, timer = newTimer })
+                model
     in
-    ( { model
-        | discoTrapOffset = 0
-        , discoTrapMax = newTimer
-        , discoTrapTimer = newTimer
-      }
-    , Cmd.none
-    )
-        |> andThen updateDiscoTrapMap
+    case kind of
+        Disco ->
+            ( { startedModel | discoTrapOffset = 0 }
+            , Cmd.none
+            )
+                |> andThen updateDiscoTrapMap
+
+        Emoji ->
+            ( startedModel
+            , Cmd.none
+            )
+                |> andThen updateEmojiTrapMap
+
+        CandidateShuffle ->
+            ( startedModel
+            , Cmd.none
+            )
+                |> andThen updateBoardData
+
+        Spin ->
+            ( startedModel
+            , Cmd.none
+            )
+                |> andThen updateBoardData
+
+        TunnelVision ->
+            ( startedModel
+            , Cmd.none
+            )
+                |> andThen updateBoardData
 
 
 updateDiscoTrapMap : Model -> ( Model, Cmd Msg )
@@ -7121,27 +7246,6 @@ updateDiscoTrapMap model =
     , Cmd.none
     )
         |> andThen updateBoardData
-
-
-triggerEmojiTrap : Model -> ( Model, Cmd Msg )
-triggerEmojiTrap model =
-    startEmojiTrap { model | emojiTrapTriggers = model.emojiTrapTriggers + 1 }
-
-
-startEmojiTrap : Model -> ( Model, Cmd Msg )
-startEmojiTrap model =
-    let
-        newTimer : Int
-        newTimer =
-            trapTimerAfterTrigger model model.emojiTrapTimer
-    in
-    ( { model
-        | emojiTrapMax = newTimer
-        , emojiTrapTimer = newTimer
-      }
-    , Cmd.none
-    )
-        |> andThen updateEmojiTrapMap
 
 
 updateEmojiTrapMap : Model -> ( Model, Cmd Msg )
@@ -7242,27 +7346,6 @@ emojiTrapVariantFromString str =
             EmojiTrapRandom
 
 
-triggerTunnelVisionTrap : Model -> ( Model, Cmd Msg )
-triggerTunnelVisionTrap model =
-    startTunnelVisionTrap { model | tunnelVisionTrapTriggers = model.tunnelVisionTrapTriggers + 1 }
-
-
-startTunnelVisionTrap : Model -> ( Model, Cmd Msg )
-startTunnelVisionTrap model =
-    let
-        newTimer : Int
-        newTimer =
-            trapTimerAfterTrigger model model.tunnelVisionTrapTimer
-    in
-    ( { model
-        | tunnelVisionTrapMax = newTimer
-        , tunnelVisionTrapTimer = newTimer
-      }
-    , Cmd.none
-    )
-        |> andThen updateBoardData
-
-
 candidateLayoutFromString : String -> Int
 candidateLayoutFromString str =
     case str of
@@ -7341,7 +7424,8 @@ loadSavedGame save model =
             buildCellAreasMap save.puzzleAreas.blocks
     in
     { model
-        | cellBlocks = cellBlocks
+        | candidateShuffleTrap = updateTrapModelFromSave save.candidateShuffleTrapTriggers model.candidateShuffleTrap
+        , cellBlocks = cellBlocks
         , cellBoards = buildCellAreasMap save.puzzleAreas.boards
         , cellCols = buildCellAreasMap save.puzzleAreas.cols
         , cellRows = buildCellAreasMap save.puzzleAreas.rows
@@ -7351,10 +7435,8 @@ loadSavedGame save model =
         , bundleBlocks = save.bundleBlocks
         , blockBundles = buildBlockBundles save.bundleBlocks
         , current = cells.current
-        , discoTrapReceived = 0
-        , discoTrapTriggers = save.discoTrapTriggers
-        , emojiTrapReceived = 0
-        , emojiTrapTriggers = save.emojiTrapTriggers
+        , discoTrap = updateTrapModelFromSave save.discoTrapTriggers model.discoTrap
+        , emojiTrap = updateTrapModelFromSave save.emojiTrapTriggers model.emojiTrap
         , errors = Dict.empty
         , gameIsLocal = save.gameIsLocal
         , gameState = Playing
@@ -7372,8 +7454,8 @@ loadSavedGame save model =
         , solveSelectedCellReceived = if save.gameIsLocal then save.solveSelectedCellReceived else 0
         , solveSelectedCellUsed = save.solveSelectedCellUsed
         , solvedLocations = save.solvedLocations
-        , tunnelVisionTrapReceived = 0
-        , tunnelVisionTrapTriggers = save.tunnelVisionTrapTriggers
+        , spinTrap = updateTrapModelFromSave save.spinTrapTriggers model.spinTrap
+        , tunnelVisionTrap = updateTrapModelFromSave save.tunnelVisionTrapTriggers model.tunnelVisionTrap
         , unlockMap = save.unlockMap
         , unlockedBlocks = if save.gameIsLocal then save.unlockedBlocks else Set.empty
         , visibleCells =
@@ -7822,9 +7904,11 @@ getFillerCounts model targetTotal =
             , ( 1, model.solveRandomCellRatio )
             , ( 99, 0 )
             , ( 201, model.solveSelectedCellRatio )
-            , ( 401, model.emojiTrapRatio )
-            , ( 402, model.discoTrapRatio )
-            , ( 403, model.tunnelVisionTrapRatio )
+            , ( 401, model.emojiTrap.ratio )
+            , ( 402, model.discoTrap.ratio )
+            , ( 403, model.tunnelVisionTrap.ratio )
+            , ( 404, model.candidateShuffleTrap.ratio )
+            , ( 405, model.spinTrap.ratio )
             ]
                 |> List.map (Tuple.mapSecond (\r -> toFloat r / 100))
                 |> Dict.fromList
@@ -7957,6 +8041,15 @@ applyYamlOptions opts model =
             optsField opts
                 |> Maybe.map String.fromInt
                 |> Maybe.withDefault (modelField model)
+
+        setTrapRatio : (YamlOptions -> Maybe Int) -> TrapModel -> TrapModel
+        setTrapRatio optsField trap =
+            case optsField opts of
+                Just ratio ->
+                    { trap | ratio = ratio, ratioInput = String.fromInt ratio }
+
+                Nothing ->
+                    trap
     in
     { model
         | playerNameOption = setStringField .playerName .playerNameOption
@@ -7980,12 +8073,11 @@ applyYamlOptions opts model =
         , solveRandomCellRatioInput = setIntAsStringField .solveRandomCellRatio .solveRandomCellRatioInput
         , removeRandomCandidateRatio = setIntField .removeRandomCandidateRatio .removeRandomCandidateRatio
         , removeRandomCandidateRatioInput = setIntAsStringField .removeRandomCandidateRatio .removeRandomCandidateRatioInput
-        , emojiTrapRatio = setIntField .emojiTrapRatio .emojiTrapRatio
-        , emojiTrapRatioInput = setIntAsStringField .emojiTrapRatio .emojiTrapRatioInput
-        , discoTrapRatio = setIntField .discoTrapRatio .discoTrapRatio
-        , discoTrapRatioInput = setIntAsStringField .discoTrapRatio .discoTrapRatioInput
-        , tunnelVisionTrapRatio = setIntField .tunnelVisionTrapRatio .tunnelVisionTrapRatio
-        , tunnelVisionTrapRatioInput = setIntAsStringField .tunnelVisionTrapRatio .tunnelVisionTrapRatioInput
+        , candidateShuffleTrap = setTrapRatio .candidateShuffleTrapRatio model.candidateShuffleTrap
+        , discoTrap = setTrapRatio .discoTrapRatio model.discoTrap
+        , emojiTrap = setTrapRatio .emojiTrapRatio model.emojiTrap
+        , spinTrap = setTrapRatio .spinTrapRatio model.spinTrap
+        , tunnelVisionTrap = setTrapRatio .tunnelVisionTrapRatio model.tunnelVisionTrap
         , preFillNothingsPercent = setIntField .preFillNothingsPercent .preFillNothingsPercent
         , preFillNothingsPercentInput = setIntAsStringField .preFillNothingsPercent .preFillNothingsPercentInput
         , progressionBalancing = setIntField .progressionBalancing .progressionBalancing
@@ -8013,7 +8105,7 @@ bindableActionData action =
         EnterNumber n ->
             { defaultCodes = defaultNumberCodes n
             , id = "enterNumber" ++ String.fromInt n
-            , label = \model -> "Input " ++ numberToString { model | emojiTrapTimer = 0 } n
+            , label = \model -> "Input " ++ plainNumberToString n
             , msg = NumberPressed n
             }
 
@@ -9178,36 +9270,11 @@ viewMenuOptionsFiller model =
                 , onInput = RemoveRandomCandidateRatioInputChanged
                 , onRangeChange = RemoveRandomCandidateRatioChanged
                 }
-            , viewRatioInputs
-                { label = "Disco Trap Ratio:"
-                , hint = "Ratio of Disco Trap items to number of boards. When received all cells will shift colors for a time."
-                , hintId = "disco-trap-ratio-hint"
-                , value = model.discoTrapRatio
-                , inputValue = model.discoTrapRatioInput
-                , onBlur = DiscoTrapRatioInputBlurred
-                , onInput = DiscoTrapRatioInputChanged
-                , onRangeChange = DiscoTrapRatioChanged
-                }
-            , viewRatioInputs
-                { label = "Emoji Trap Ratio:"
-                , hint = "Ratio of Emoji Trap items to number of boards. When received your numbers will be replaced with emojis for a time."
-                , hintId = "emoji-trap-ratio-hint"
-                , value = model.emojiTrapRatio
-                , inputValue = model.emojiTrapRatioInput
-                , onBlur = EmojiTrapRatioInputBlurred
-                , onInput = EmojiTrapRatioInputChanged
-                , onRangeChange = EmojiTrapRatioChanged
-                }
-            , viewRatioInputs
-                { label = "Tunnel Vision Trap Ratio:"
-                , hint = "Ratio of Tunnel Vision Trap items to number of boards. When received you will only be able to see a small area of the board for a time."
-                , hintId = "tunnelVision-trap-ratio-hint"
-                , value = model.tunnelVisionTrapRatio
-                , inputValue = model.tunnelVisionTrapRatioInput
-                , onBlur = TunnelVisionTrapRatioInputBlurred
-                , onInput = TunnelVisionTrapRatioInputChanged
-                , onRangeChange = TunnelVisionTrapRatioChanged
-                }
+            , viewTrapRatioInputs model CandidateShuffle
+            , viewTrapRatioInputs model Disco
+            , viewTrapRatioInputs model Emoji
+            , viewTrapRatioInputs model Spin
+            , viewTrapRatioInputs model TunnelVision
             ]
         ]
 
@@ -9687,6 +9754,15 @@ viewRangeSlider value min max msg list =
         []
 
 
+viewTriggerTrapButton : TrapKind -> Html Msg
+viewTriggerTrapButton kind =
+    Html.button
+        [ HA.class "button"
+        , HE.onClick (TriggerTrapPressed kind)
+        ]
+        [ Html.text ("Trigger " ++ itemName (trapKindToItem kind)) ]
+
+
 viewRatioInputs :
     { label : String
     , hint : String
@@ -9734,6 +9810,29 @@ viewRatioInputs args =
                 (Just "filler-ratio-ticks")
             ]
         ]
+
+
+viewTrapRatioInputs : Model -> TrapKind -> Html Msg
+viewTrapRatioInputs model kind =
+    let
+        trap : TrapModel
+        trap =
+            trapModel kind model
+
+        name : String
+        name =
+            itemName (trapKindToItem kind)
+    in
+    viewRatioInputs
+        { label = name ++ " Ratio:"
+        , hint = trapRatioHint kind
+        , hintId = String.toLower (String.replace " " "-" name) ++ "-ratio-hint"
+        , value = trap.ratio
+        , inputValue = trap.ratioInput
+        , onBlur = TrapRatioInputBlurred kind
+        , onInput = TrapRatioInputChanged kind
+        , onRangeChange = TrapRatioChanged kind
+        }
 
 
 viewMenuAbout : Html Msg
@@ -9970,27 +10069,27 @@ viewTrapTimers model =
     let
         entries : List { label : String, maxTime : Int, queued : Int, timeLeft : Int }
         entries =
-            [ { label = "Disco trap"
-              , maxTime = model.discoTrapMax
-              , queued = queuedTraps model model.discoTrapReceived model.discoTrapTriggers model.discoTrapDebugQueued
-              , timeLeft = model.discoTrapTimer
-              }
-            , { label = "Emoji trap"
-              , maxTime = model.emojiTrapMax
-              , queued = queuedTraps model model.emojiTrapReceived model.emojiTrapTriggers model.emojiTrapDebugQueued
-              , timeLeft = model.emojiTrapTimer
-              }
-            , { label = "Tunnel vision trap"
-              , maxTime = model.tunnelVisionTrapMax
-              , queued = queuedTraps model model.tunnelVisionTrapReceived model.tunnelVisionTrapTriggers model.tunnelVisionTrapDebugQueued
-              , timeLeft = model.tunnelVisionTrapTimer
-              }
-            , { label = "Fireworks"
-              , maxTime = model.trapDuration
-              , queued = 0
-              , timeLeft = model.fireworksTimer
-              }
-            ]
+            List.map
+                (\kind ->
+                    let
+                        trap : TrapModel
+                        trap =
+                            trapModel kind model
+                    in
+                    { label = String.Extra.toSentenceCase (String.toLower (itemName (trapKindToItem kind)))
+                    , maxTime = trap.max
+                    , queued = queuedTraps model trap
+                    , timeLeft = trap.timer
+                    }
+                )
+                allTrapKinds
+                |> List.append
+                    [ { label = "Fireworks"
+                      , maxTime = model.trapDuration
+                      , queued = 0
+                      , timeLeft = model.fireworksTimer
+                      }
+                    ]
     in
     if List.all (\entry -> entry.timeLeft == 0 && entry.queued == 0) entries then
         Html.text ""
@@ -10099,7 +10198,7 @@ viewInfoPanelInput model =
                             let
                                 colorNumber : Int
                                 colorNumber =
-                                    if model.discoTrapTimer > 0 then
+                                    if model.discoTrap.timer > 0 then
                                         Dict.get n model.discoTrapMap
                                             |> Maybe.withDefault n
 
@@ -10120,13 +10219,11 @@ viewInfoPanelInput model =
                                     , HA.style "font-size" "1.5em"
                                     ]
                                     [ Html.text (numberToString model n) ]
-                                , if model.emojiTrapTimer > 0 then
+                                , if model.emojiTrap.timer > 0 then
                                     Html.text
                                         (String.concat
                                             [ "["
-                                            , numberToString
-                                                { model | emojiTrapTimer = 0 }
-                                                n
+                                            , plainNumberToString n
                                             , "]"
                                             ]
                                         )
@@ -10805,21 +10902,11 @@ viewInfoPanelDebug model =
                 , HE.onClick TriggerFireworksPressed
                 ]
                 [ Html.text "Trigger Fireworks" ]
-            , Html.button
-                [ HA.class "button"
-                , HE.onClick TriggerDiscoTrapPressed
-                ]
-                [ Html.text "Trigger Disco Trap" ]
-            , Html.button
-                [ HA.class "button"
-                , HE.onClick TriggerEmojiTrapPressed
-                ]
-                [ Html.text "Trigger Emoji Trap" ]
-            , Html.button
-                [ HA.class "button"
-                , HE.onClick TriggerTunnelVisionTrapPressed
-                ]
-                [ Html.text "Trigger Tunnel Vision Trap" ]
+            , viewTriggerTrapButton CandidateShuffle
+            , viewTriggerTrapButton Disco
+            , viewTriggerTrapButton Emoji
+            , viewTriggerTrapButton Spin
+            , viewTriggerTrapButton TunnelVision
             , Html.button
                 [ HA.class "button"
                 , HE.onClick CancelTrapsPressed

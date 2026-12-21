@@ -186,6 +186,25 @@ class TunnelVisionTrapRatio(Options.Range):
     default = 20
 
 
+class CandidateShuffleTrapRatio(Options.Range):
+    """Ratio of Candidate Shuffle Trap filler items to number of boards, in percent.
+    When received candidates will randomly swap position within their cell for a
+    time."""
+    display_name = "Filler Ratio: Candidate Shuffle Trap"
+    range_start = 0
+    range_end = 5000
+    default = 20
+
+
+class SpinTrapRatio(Options.Range):
+    """Ratio of Spin Trap filler items to number of boards, in percent.
+    When received your numbers will randomly spin around for a time."""
+    display_name = "Filler Ratio: Spin Trap"
+    range_start = 0
+    range_end = 5000
+    default = 20
+
+
 class PreFillNothingsPercent(Options.Range):
     """Percentage of Nothing items that should be pre-filled, forcing them to be placed in
     an Archipeladoku game and thus excluding them from other games.
@@ -232,6 +251,8 @@ option_groups = [
             DiscoTrapRatio,
             EmojiTrapRatio,
             TunnelVisionTrapRatio,
+            CandidateShuffleTrapRatio,
+            SpinTrapRatio,
             PreFillNothingsPercent,
         ],
     ),
@@ -256,6 +277,8 @@ class ArchipeladokuOptions(Options.PerGameCommonOptions):
     emoji_trap_ratio: EmojiTrapRatio
     disco_trap_ratio: DiscoTrapRatio
     tunnel_vision_trap_ratio: TunnelVisionTrapRatio
+    candidate_shuffle_trap_ratio: CandidateShuffleTrapRatio
+    spin_trap_ratio: SpinTrapRatio
     pre_fill_nothings_percent: PreFillNothingsPercent
     death_link: DeathLink
     start_inventory_from_pool: Options.StartInventoryPool

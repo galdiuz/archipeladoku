@@ -84,7 +84,9 @@ type alias Model =
     , animationsEnabled : Bool
     , autoApplyServerChecks : Bool
     , autoFillCandidatesOnUnlock : Bool
+    , autoHint : List ItemClass
     , autoRemoveInvalidCandidates : Bool
+    , autoScout : Bool
     , blockBundles : Dict ( Int, Int ) Int
     , blockSize : Int
     , boardData : Encode.Value
@@ -103,7 +105,6 @@ type alias Model =
     , colorScheme : String
     , connectionError : Maybe String
     , connectionHistory : List ConnectionHistoryEntry
-    , createHintsWhenScouting : Bool
     , current : Dict ( Int, Int ) CellValue
     , dataPackageCacheStats : DataPackageCacheStats
     , deathLinkEnabled : Bool
@@ -143,7 +144,6 @@ type alias Model =
     , lastSaveTime : Int
     , listeningForBinding : Maybe ( BindableAction, Int )
     , localGameSave : Maybe SavedGame
-    , locationScouting : LocationScouting
     , lockedBlocks : List ( Int, Int )
     , messageCounter : Int
     , messageFilter : MessageFilter
@@ -183,6 +183,7 @@ type alias Model =
     , showInputErrors : Bool
     , showKeybindingsMenu : Bool
     , showMessageFilterMenu : Bool
+    , showScoutingMenu : Bool
     , showToastMessages : Bool
     , solution : Dict ( Int, Int ) Int
     , solveRandomCellRatio : Int
@@ -216,7 +217,9 @@ type Msg
     | AdditionalStartingBlocksInputChanged String
     | AdditiveTrapsChanged Bool
     | AutoFillCandidatesOnUnlockChanged Bool
+    | AutoHintChanged ItemClass Bool
     | AutoRemoveInvalidCandidatesChanged Bool
+    | AutoScoutChanged Bool
     | BlockSizeChanged Int
     | BoardsPerClusterChanged Int
     | CacheDataPackagesChanged Bool
@@ -243,7 +246,6 @@ type Msg
     | BundleSizeChanged Int
     | BundleSizeInputBlurred
     | BundleSizeInputChanged String
-    | CreateHintsWhenScoutingChanged Bool
     | EmojiTrapVariantChanged String
     | EnableAnimationsChanged Bool
     | EnableDeathLinkChanged Bool
@@ -280,7 +282,6 @@ type Msg
     | InputModifierReleased
     | KeyBindingCaptured String
     | LoadYamlPressed
-    | LocationScoutingChanged LocationScouting
     | MessageFilterChanged MessageFilter
     | MessageInputChanged String
     | MoveSelectionPressed ( Int, Int )
@@ -335,6 +336,7 @@ type Msg
     | ToggleHighlightModePressed
     | ToggleKeybindingsMenuPressed
     | ToggleMessageFilterMenuPressed
+    | ToggleScoutingMenuPressed
     | TrapDurationChanged String
     | TrapGateChecked Time.Posix
     | TrapRatioChanged TrapKind Int
@@ -374,7 +376,9 @@ init flagsValue =
       , animationsEnabled = True
       , autoApplyServerChecks = False
       , autoFillCandidatesOnUnlock = False
+      , autoHint = []
       , autoRemoveInvalidCandidates = False
+      , autoScout = False
       , blockBundles = Dict.empty
       , blockSize = 9
       , boardData = Encode.null
@@ -393,7 +397,6 @@ init flagsValue =
       , colorScheme = "light dark"
       , connectionError = Nothing
       , connectionHistory = []
-      , createHintsWhenScouting = True
       , current = Dict.empty
       , dataPackageCacheStats = { bytes = 0, count = 0 }
       , deathLinkEnabled = False
@@ -433,7 +436,6 @@ init flagsValue =
       , lastSaveTime = 0
       , listeningForBinding = Nothing
       , localGameSave = Nothing
-      , locationScouting = ScoutingManual
       , lockedBlocks = []
       , messageCounter = 0
       , messageFilter = defaultMessageFilter
@@ -478,6 +480,7 @@ init flagsValue =
       , showInputErrors = True
       , showKeybindingsMenu = False
       , showMessageFilterMenu = False
+      , showScoutingMenu = False
       , showToastMessages = True
       , solution = Dict.empty
       , solveRandomCellRatio = 150
@@ -537,6 +540,9 @@ subscriptions model =
 
           else if model.showMessageFilterMenu then
             Browser.Events.onKeyDown (escapeToCloseDecoder ToggleMessageFilterMenuPressed)
+
+          else if model.showScoutingMenu then
+            Browser.Events.onKeyDown (escapeToCloseDecoder ToggleScoutingMenuPressed)
 
           else
             Sub.none
@@ -603,6 +609,23 @@ update msg model =
         AutoFillCandidatesOnUnlockChanged value ->
             ( { model | autoFillCandidatesOnUnlock = value }
             , setLocalStorage ( "apdk-auto-fill-candidates-on-unlock", if value then "1" else "0" )
+            )
+
+        AutoHintChanged itemClass value ->
+            let
+                autoHint : List ItemClass
+                autoHint =
+                    if value then
+                        itemClass :: List.filter ((/=) itemClass) model.autoHint
+
+                    else
+                        List.filter ((/=) itemClass) model.autoHint
+            in
+            ( { model | autoHint = autoHint }
+            , setLocalStorage
+                ( "apdk-auto-hint"
+                , String.join "," (List.map itemClassToString autoHint)
+                )
             )
 
         AutoRemoveInvalidCandidatesChanged value ->
@@ -780,9 +803,9 @@ update msg model =
                 )
             )
 
-        CreateHintsWhenScoutingChanged value ->
-            ( { model | createHintsWhenScouting = value }
-            , setLocalStorage ( "apdk-create-hints-when-scouting", if value then "1" else "0" )
+        AutoScoutChanged value ->
+            ( { model | autoScout = value }
+            , setLocalStorage ( "apdk-auto-scout", if value then "1" else "0" )
             )
 
         DeathLinkInputChanged value ->
@@ -1267,8 +1290,15 @@ update msg model =
         GotScoutedItems value ->
             case Decode.decodeValue (Decode.list hintDecoder) value of
                 Ok hints ->
-                    ( addKnownItems hints model
-                    , Cmd.none
+                    let
+                        updatedModel : Model
+                        updatedModel =
+                            addKnownItems hints model
+                    in
+                    ( updatedModel
+                    , hintScoutedLocations
+                        updatedModel
+                        (Set.fromList (List.map .locationId hints))
                     )
 
                 Err err ->
@@ -1281,7 +1311,6 @@ update msg model =
                 Ok slotData ->
                     ( { model
                         | deathLinkEnabled = slotData.deathLink
-                        , locationScouting = slotData.locationScouting
                         , progression = slotData.progression
                         , seedInput = slotData.seed
                         , bundleSize = slotData.bundleSize
@@ -1376,11 +1405,6 @@ update msg model =
         LoadYamlPressed ->
             ( model
             , File.Select.file [ "text/yaml", "application/x-yaml", ".yaml" ] GotYamlFile
-            )
-
-        LocationScoutingChanged value ->
-            ( { model | locationScouting = value }
-            , Cmd.none
             )
 
         MessageFilterChanged filter ->
@@ -1764,11 +1788,12 @@ update msg model =
                 | additiveTraps = defaults.additiveTraps
                 , animationsEnabled = defaults.animationsEnabled
                 , autoFillCandidatesOnUnlock = defaults.autoFillCandidatesOnUnlock
+                , autoHint = defaults.autoHint
                 , autoRemoveInvalidCandidates = defaults.autoRemoveInvalidCandidates
+                , autoScout = defaults.autoScout
                 , cacheDataPackages = defaults.cacheDataPackages
                 , candidateLayout = defaults.candidateLayout
                 , colorScheme = defaults.colorScheme
-                , createHintsWhenScouting = defaults.createHintsWhenScouting
                 , emojiTrapVariant = defaults.emojiTrapVariant
                 , fireworkOnNothing = defaults.fireworkOnNothing
                 , keyBindings = defaults.keyBindings
@@ -2234,6 +2259,11 @@ update msg model =
             , Cmd.none
             )
 
+        ToggleScoutingMenuPressed ->
+            ( { model | showScoutingMenu = not model.showScoutingMenu }
+            , Cmd.none
+            )
+
         TrapDurationChanged value ->
             ( { model
                 | trapDuration =
@@ -2610,16 +2640,9 @@ type alias SlotData =
     , bundleSize : Int
     , deathLink : Bool
     , disabledLocations : Set String
-    , locationScouting : LocationScouting
     , progression : Progression
     , seed : Int
     }
-
-
-type LocationScouting
-    = ScoutingAuto
-    | ScoutingManual
-    | ScoutingDisabled
 
 
 type EmojiTrapVariant
@@ -2673,7 +2696,6 @@ type alias SavedGame =
     , discoTrapTriggers : Int
     , emojiTrapTriggers : Int
     , gameIsLocal : Bool
-    , locationScouting : LocationScouting
     , lockedBlocks : List ( Int, Int )
     , progression : Progression
     , puzzleAreas : PuzzleAreas
@@ -2705,7 +2727,6 @@ type alias YamlOptions =
     , duplicateProgression : Maybe Int
     , bundleSize : Maybe Int
     , disabledLocations : Maybe (Set String)
-    , locationScouting : Maybe LocationScouting
     , solveSelectedCellRatio : Maybe Int
     , solveRandomCellRatio : Maybe Int
     , removeRandomCandidateRatio : Maybe Int
@@ -2765,7 +2786,7 @@ codeDecoder =
 
 keyDownDecoder : Model -> Decode.Decoder ( Msg, Bool )
 keyDownDecoder model =
-    if model.showKeybindingsMenu || model.showMessageFilterMenu then
+    if model.showKeybindingsMenu || model.showMessageFilterMenu || model.showScoutingMenu then
         Decode.fail "menu open"
 
     else
@@ -3188,6 +3209,28 @@ messageExtraDecoder =
             )
 
 
+hintStatusColor : Int -> String
+hintStatusColor status =
+    case status of
+        10 ->
+            "slateblue"
+
+        20 ->
+            "salmon"
+
+        30 ->
+            "plum"
+
+        40 ->
+            "green"
+
+        0 ->
+            "white"
+
+        _ ->
+            "red"
+
+
 messagePlayerDecoder : Decode.Decoder MessagePlayer
 messagePlayerDecoder =
     Decode.map2 MessagePlayer
@@ -3227,6 +3270,13 @@ messageNodeDecoder =
                         Decode.map TextualMessageNode
                             (Decode.field "text" Decode.string)
 
+                    "hint_status" ->
+                        Decode.map2 ColorMessageNode
+                            (Decode.field "hint_status" Decode.int
+                                |> Decode.map hintStatusColor
+                            )
+                            (Decode.field "text" Decode.string)
+
                     "entrance" ->
                         Decode.map (ColorMessageNode "blue")
                             (Decode.field "text" Decode.string)
@@ -3263,7 +3313,6 @@ messageFilterDecoder =
 slotDataDecoder : Decode.Decoder SlotData
 slotDataDecoder =
     Field.optional "deathLink" Decode.int <| \deathLink ->
-    Field.optional "locationScouting" locationScoutingDecoder <| \locationScouting ->
     Field.optional "progression" progressionDecoder <| \progression ->
     Field.require "seed" Decode.int <| \seed ->
     Field.optional "bundleSize" Decode.int <| \bundleSize ->
@@ -3274,30 +3323,9 @@ slotDataDecoder =
         , bundleSize = Maybe.withDefault 1 bundleSize
         , deathLink = Maybe.withDefault 0 deathLink == 1
         , disabledLocations = Set.fromList (Maybe.withDefault [] disabledLocations)
-        , locationScouting = Maybe.withDefault ScoutingManual locationScouting
         , progression = Maybe.withDefault Shuffled progression
         , seed = seed
         }
-
-
-locationScoutingDecoder : Decode.Decoder LocationScouting
-locationScoutingDecoder =
-    Decode.string
-        |> Decode.andThen
-            (\value ->
-                case value of
-                    "auto" ->
-                        Decode.succeed ScoutingAuto
-
-                    "manual" ->
-                        Decode.succeed ScoutingManual
-
-                    "disabled" ->
-                        Decode.succeed ScoutingDisabled
-
-                    _ ->
-                        Decode.fail ("Unknown location scouting: " ++ value)
-            )
 
 
 generationProgressDecoder : Decode.Decoder ( String, Float )
@@ -3356,7 +3384,6 @@ buildOptionsYaml model =
                     , ( "additional_starting_blocks", yamlRecordValue <| String.fromInt model.additionalStartingBlocks )
                     , ( "duplicate_progression", yamlRecordValue <| String.fromInt model.duplicateProgression )
                     , ( "disabled_locations", Yaml.Encode.list Yaml.Encode.string (Set.toList model.disabledLocationsChecked) )
-                    , ( "location_scouting", yamlRecordValue <| locationScoutingToString model.locationScouting )
                     , ( "solve_selected_cell_ratio", yamlRecordValue <| String.fromInt model.solveSelectedCellRatio )
                     , ( "solve_random_cell_ratio", yamlRecordValue <| String.fromInt model.solveRandomCellRatio )
                     , ( "remove_random_candidate_ratio", yamlRecordValue <| String.fromInt model.removeRandomCandidateRatio )
@@ -3456,35 +3483,6 @@ progressionFromString str =
             Err ("Unknown progression: " ++ str)
 
 
-locationScoutingToString : LocationScouting -> String
-locationScoutingToString locationScouting =
-    case locationScouting of
-        ScoutingAuto ->
-            "auto"
-
-        ScoutingManual ->
-            "manual"
-
-        ScoutingDisabled ->
-            "disabled"
-
-
-locationScoutingFromString : String -> Result String LocationScouting
-locationScoutingFromString str =
-    case str of
-        "auto" ->
-            Ok ScoutingAuto
-
-        "manual" ->
-            Ok ScoutingManual
-
-        "disabled" ->
-            Ok ScoutingDisabled
-
-        _ ->
-            Err ("Unknown location scouting: " ++ str)
-
-
 decodeYamlOptionString : Yaml.Decode.Decoder String
 decodeYamlOptionString =
     Yaml.Decode.oneOf
@@ -3559,11 +3557,6 @@ decodeOptionsYaml =
         yamlProgressionDecoder =
             decodeYamlOptionString
                 |> yamlAndThenResult progressionFromString
-
-        yamlLocationScoutingDecoder : Yaml.Decode.Decoder LocationScouting
-        yamlLocationScoutingDecoder =
-            decodeYamlOptionString
-                |> yamlAndThenResult locationScoutingFromString
     in
     Yaml.Decode.succeed YamlOptions
         |> Yaml.Decode.andMap (maybeField "name" Yaml.Decode.string)
@@ -3576,7 +3569,6 @@ decodeOptionsYaml =
         |> Yaml.Decode.andMap (apdkField "duplicate_progression" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "bundle_size" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "disabled_locations" (Yaml.Decode.list Yaml.Decode.string |> Yaml.Decode.map Set.fromList))
-        |> Yaml.Decode.andMap (apdkField "location_scouting" yamlLocationScoutingDecoder)
         |> Yaml.Decode.andMap (apdkField "solve_selected_cell_ratio" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "solve_random_cell_ratio" decodeYamlOptionInt)
         |> Yaml.Decode.andMap (apdkField "remove_random_candidate_ratio" decodeYamlOptionInt)
@@ -3944,7 +3936,6 @@ encodeSavedGame timestamp model =
         , ( "discoTrapTriggers", Encode.int model.discoTrap.triggers )
         , ( "emojiTrapTriggers", Encode.int model.emojiTrap.triggers )
         , ( "gameIsLocal", Encode.bool model.gameIsLocal )
-        , ( "locationScouting", Encode.string (locationScoutingToString model.locationScouting) )
         , ( "lockedBlocks", Encode.list (encodeTuple Encode.int Encode.int) model.lockedBlocks )
         , ( "progression", Encode.string (progressionToString model.progression) )
         , ( "puzzleAreas", encodePuzzleAreas model.puzzleAreas )
@@ -3977,7 +3968,6 @@ savedGameDecoder =
     Field.require "discoTrapTriggers" Decode.int <| \discoTrapTriggers ->
     Field.require "emojiTrapTriggers" Decode.int <| \emojiTrapTriggers ->
     Field.require "gameIsLocal" Decode.bool <| \gameIsLocal ->
-    Field.require "locationScouting" locationScoutingDecoder <| \locationScouting ->
     Field.require "lockedBlocks" (Decode.list (tupleDecoder Decode.int Decode.int)) <| \lockedBlocks ->
     Field.require "progression" progressionDecoder <| \progression ->
     Field.require "puzzleAreas" puzzleAreasDecoder <| \puzzleAreas ->
@@ -4006,7 +3996,6 @@ savedGameDecoder =
         , discoTrapTriggers = discoTrapTriggers
         , emojiTrapTriggers = emojiTrapTriggers
         , gameIsLocal = gameIsLocal
-        , locationScouting = locationScouting
         , lockedBlocks = lockedBlocks
         , progression = progression
         , puzzleAreas = puzzleAreas
@@ -4215,17 +4204,26 @@ updateFromLocalStorageValue key value model =
             , Cmd.none
             )
 
+        "apdk-auto-hint" ->
+            ( { model
+                | autoHint =
+                    String.split "," value
+                        |> List.filterMap itemClassFromString
+              }
+            , Cmd.none
+            )
+
+        "apdk-auto-scout" ->
+            ( { model | autoScout = value == "1" }
+            , Cmd.none
+            )
+
         "apdk-connection-history" ->
             ( { model
                 | connectionHistory =
                     Decode.decodeString connectionHistoryDecoder value
                         |> Result.withDefault []
               }
-            , Cmd.none
-            )
-
-        "apdk-create-hints-when-scouting" ->
-            ( { model | createHintsWhenScouting = value == "1" }
             , Cmd.none
             )
 
@@ -4705,24 +4703,15 @@ updateStateCheckLocations model =
 
 updateStateScoutLocations : Model -> ( Model, Cmd Msg )
 updateStateScoutLocations model =
-    ( { model
-        | pendingScoutLocations = Set.empty
-        , scoutedItems =
-            if model.gameIsLocal && model.locationScouting == ScoutingAuto then
-                scoutLocalLocations model model.pendingScoutLocations
+    if model.autoScout then
+        scoutLocationIds
+            model.pendingScoutLocations
+            { model | pendingScoutLocations = Set.empty }
 
-            else
-                model.scoutedItems
-      }
-    , if not model.gameIsLocal && model.locationScouting == ScoutingAuto then
-        scoutLocations
-            { locations = Set.toList model.pendingScoutLocations
-            , createHint = model.createHintsWhenScouting
-            }
-
-      else
-        Cmd.none
-    )
+    else
+        ( { model | pendingScoutLocations = Set.empty }
+        , Cmd.none
+        )
 
 
 addKnownItems : List Hint -> Model -> Model
@@ -6724,6 +6713,25 @@ fillerItemSortOrder =
     ]
 
 
+itemClassFromString : String -> Maybe ItemClass
+itemClassFromString str =
+    case str of
+        "Progression" ->
+            Just Progression
+
+        "Useful" ->
+            Just Useful
+
+        "Filler" ->
+            Just Filler
+
+        "Trap" ->
+            Just Trap
+
+        _ ->
+            Nothing
+
+
 itemClassToString : ItemClass -> String
 itemClassToString classification =
     case classification of
@@ -7441,7 +7449,6 @@ loadSavedGame save model =
         , gameIsLocal = save.gameIsLocal
         , gameState = Playing
         , givens = cells.givens
-        , locationScouting = save.locationScouting
         , lockedBlocks = save.lockedBlocks
         , progression = save.progression
         , puzzleAreas = save.puzzleAreas
@@ -7554,18 +7561,32 @@ visibleLocations model =
 
 scoutableLocations : Model -> Set Int
 scoutableLocations model =
-    if model.locationScouting == ScoutingDisabled then
-        Set.empty
+    Set.filter
+        (\id -> not (Dict.member id model.scoutedItems) || locationNeedsHint model id)
+        (visibleLocations model)
 
-    else if not model.gameIsLocal && model.createHintsWhenScouting then
-        Set.diff (visibleLocations model) model.hintedLocations
+
+locationNeedsHint : Model -> Int -> Bool
+locationNeedsHint model id =
+    if model.gameIsLocal || Set.member id model.hintedLocations then
+        False
 
     else
-        Set.diff (visibleLocations model) (Set.fromList (Dict.keys model.scoutedItems))
+        case Dict.get id model.scoutedItems of
+            Just hint ->
+                List.member hint.itemClass model.autoHint
+
+            Nothing ->
+                False
 
 
 scoutLocationIds : Set Int -> Model -> ( Model, Cmd Msg )
-scoutLocationIds ids model =
+scoutLocationIds requestedIds model =
+    let
+        ids : Set Int
+        ids =
+            Set.intersect requestedIds (visibleLocations model)
+    in
     if model.gameIsLocal then
         ( { model | scoutedItems = scoutLocalLocations model ids }
         , Cmd.none
@@ -7573,11 +7594,27 @@ scoutLocationIds ids model =
 
     else
         ( model
-        , scoutLocations
-            { locations = Set.toList ids
-            , createHint = model.createHintsWhenScouting
-            }
+        , Cmd.batch
+            [ scoutLocations
+                { locations =
+                    Set.toList (Set.filter (\id -> not (Dict.member id model.scoutedItems)) ids)
+                , createHint = False
+                }
+            , hintScoutedLocations model ids
+            ]
         )
+
+
+hintScoutedLocations : Model -> Set Int -> Cmd Msg
+hintScoutedLocations model ids =
+    if model.gameIsLocal then
+        Cmd.none
+
+    else
+        scoutLocations
+            { locations = Set.toList (Set.filter (locationNeedsHint model) ids)
+            , createHint = True
+            }
 
 
 restoreScoutedItems : Model -> Model
@@ -7586,7 +7623,7 @@ restoreScoutedItems model =
         { model
             | scoutedItems =
                 scoutLocalLocations model
-                    (if model.locationScouting == ScoutingAuto then
+                    (if model.autoScout then
                         Set.union model.solvedLocations (visibleLocations model)
 
                      else
@@ -8066,7 +8103,6 @@ applyYamlOptions opts model =
         , bundleSizeInput = setIntAsStringField .bundleSize .bundleSizeInput
         , additionalStartingBlocks = setIntField .additionalStartingBlocks .additionalStartingBlocks
         , additionalStartingBlocksInput = setIntAsStringField .additionalStartingBlocks .additionalStartingBlocksInput
-        , locationScouting = opts.locationScouting |> Maybe.withDefault model.locationScouting
         , solveSelectedCellRatio = setIntField .solveSelectedCellRatio .solveSelectedCellRatio
         , solveSelectedCellRatioInput = setIntAsStringField .solveSelectedCellRatio .solveSelectedCellRatioInput
         , solveRandomCellRatio = setIntField .solveRandomCellRatio .solveRandomCellRatio
@@ -8549,6 +8585,7 @@ view model =
                 , viewInfoPanel model
                 , Html.Extra.viewIf model.showKeybindingsMenu (viewKeybindingsOverlay model)
                 , Html.Extra.viewIf model.showMessageFilterMenu (viewMessageFilterOverlay model)
+                , Html.Extra.viewIf model.showScoutingMenu (viewScoutingOverlay model)
                 , viewColorScheme model
                 ]
 
@@ -9167,49 +9204,6 @@ viewMenuOptionsBoard model maxAdditionalStartingBlocks =
                         )
                         [ "boards", "blocks", "rows", "columns" ]
                     )
-                ]
-            , Html.div
-                [ HA.class "column gap-s"
-                ]
-                [ Html.div
-                    [ HA.class "row gap-m"
-                    , HA.style "align-items" "center"
-                    , HA.style "justify-content" "space-between"
-                    ]
-                    [ Html.text "Location Scouting:"
-                    , viewOptionHint
-                        "location-scouting-hint"
-                        (String.join
-                            "\n"
-                            [  "How scouting of locations (creating a hint) are handled:"
-                            ,  " - Auto: Locations are automatically scouted when fully revealed."
-                            ,  " - Manual: Locations can be scouted when fully revealed by pressing a button."
-                            ,  " - Disabled: Locations cannot be scouted."
-                            ]
-                        )
-                    ]
-                , Html.div
-                    [ HA.class "row gap-m wrap"
-                    ]
-                    [ viewRadioButton
-                        ScoutingAuto
-                        model.locationScouting
-                        "location-scouting"
-                        LocationScoutingChanged
-                        (\_ -> "Auto")
-                    , viewRadioButton
-                        ScoutingManual
-                        model.locationScouting
-                        "location-scouting"
-                        LocationScoutingChanged
-                        (\_ -> "Manual")
-                    , viewRadioButton
-                        ScoutingDisabled
-                        model.locationScouting
-                        "location-scouting"
-                        LocationScoutingChanged
-                        (\_ -> "Disabled")
-                    ]
                 ]
             ]
         ]
@@ -10399,11 +10393,7 @@ viewInfoPanelSelected model =
                         ]
                     ]
 
-                , if model.locationScouting == ScoutingDisabled then
-                    []
-
-                  else
-                    [ Html.div
+                , [ Html.div
                         [ HA.class "row gap-m"
                         , HA.style "align-items" "center"
                         ]
@@ -10414,34 +10404,17 @@ viewInfoPanelSelected model =
                             ]
                             [ Html.text
                                 (String.concat
-                                    [ if model.gameIsLocal || not model.createHintsWhenScouting then
-                                        "Scout all ("
-
-                                      else
-                                        "Scout and hint all ("
+                                    [ "Scout all ("
                                     , String.fromInt (Set.size scoutable)
                                     , ")"
                                     ]
                                 )
                             ]
-                        ]
-                    ]
-
-                , if model.gameIsLocal || model.locationScouting == ScoutingDisabled then
-                    []
-
-                  else
-                    [ Html.label
-                        [ HA.class "row gap-s"
-                        , HA.style "align-items" "center"
-                        ]
-                        [ Html.input
-                            [ HA.type_ "checkbox"
-                            , HA.checked model.createHintsWhenScouting
-                            , HE.onCheck CreateHintsWhenScoutingChanged
+                        , Html.button
+                            [ HA.class "button"
+                            , HE.onClick ToggleScoutingMenuPressed
                             ]
-                            []
-                        , Html.text "Create server hints when scouting"
+                            [ Html.text "Scouting settings" ]
                         ]
                     ]
                 ]
@@ -11193,7 +11166,6 @@ viewReward model id area =
                         )
                     , if
                         model.gameIsLocal
-                            || model.locationScouting == ScoutingDisabled
                             || Set.member id model.hintedLocations
                             || Set.member id model.solvedLocations
                       then
@@ -11234,20 +11206,16 @@ viewReward model id area =
                 , HA.style "align-items" "center"
                 ]
                 [ Html.text "Reward: ???"
-                , if model.locationScouting == ScoutingManual then
-                    Html.button
-                        [ HA.class "button"
-                        , HE.onClick (ScoutLocationPressed id)
-                        , HA.disabled
-                            (List.any
-                                (not << cellIsVisible model)
-                                area.cells
-                            )
-                        ]
-                        [ Html.text "Scout" ]
-
-                  else
-                    Html.text ""
+                , Html.button
+                    [ HA.class "button"
+                    , HE.onClick (ScoutLocationPressed id)
+                    , HA.disabled
+                        (List.any
+                            (not << cellIsVisible model)
+                            area.cells
+                        )
+                    ]
+                    [ Html.text "Scout" ]
                 ]
 
 
@@ -11358,6 +11326,69 @@ viewMessageFilterOverlay model =
                 [ HA.class "button"
                 , HA.style "align-self" "flex-end"
                 , HE.onClick ToggleMessageFilterMenuPressed
+                ]
+                [ Html.text "Close" ]
+            ]
+        ]
+
+
+viewScoutingOverlay : Model -> Html Msg
+viewScoutingOverlay model =
+    let
+        checkbox : String -> Bool -> (Bool -> Msg) -> Html Msg
+        checkbox label checked toMsg =
+            Html.label
+                [ HA.class "row gap-s"
+                , HA.style "align-items" "center"
+                ]
+                [ Html.input
+                    [ HA.type_ "checkbox"
+                    , HA.checked checked
+                    , HE.onClick (toMsg (not checked))
+                    ]
+                    []
+                , Html.text label
+                ]
+    in
+    Html.div
+        [ HA.class "overlay"
+        , HE.onClick ToggleScoutingMenuPressed
+        ]
+        [ Html.div
+            [ HA.class "main-menu-panel scouting-panel"
+            , HE.stopPropagationOn "click" (Decode.succeed ( NoOp, True ))
+            ]
+            [ Html.h2
+                []
+                [ Html.text "Scouting" ]
+            , checkbox
+                "Automatically scout fully revealed locations"
+                model.autoScout
+                AutoScoutChanged
+            , Html.div
+                [ HA.class "column gap-s"
+                ]
+                [ Html.strong
+                    []
+                    [ Html.text "Automatically create hints for scouted items" ]
+                , Html.div
+                    [ HA.class "column gap-s"
+                    ]
+                    (List.map
+                        (\itemClass ->
+                            checkbox
+                                (itemClassToString itemClass)
+                                (List.member itemClass model.autoHint)
+                                (AutoHintChanged itemClass)
+                        )
+                        [ Progression, Useful, Filler, Trap ]
+                    )
+                , Html.text "Note: Hints created by scouting don't consume hint points."
+                ]
+            , Html.button
+                [ HA.class "button"
+                , HA.style "align-self" "flex-end"
+                , HE.onClick ToggleScoutingMenuPressed
                 ]
                 [ Html.text "Close" ]
             ]

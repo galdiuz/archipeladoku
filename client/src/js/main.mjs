@@ -278,6 +278,9 @@ app.ports.scoutLocations?.subscribe(data => {
                     app.ports.receiveScoutedItems.send(items)
                 }
             })
+            .catch(error => {
+                console.error('Scout location error:', error)
+            })
     } catch (error) {
         console.error('Scout location error:', error)
     }

@@ -134,6 +134,12 @@ h1, h2, h3, p {
     max-height: 80vh;
 }
 
+.scouting-panel {
+    width: 400px;
+    max-width: 90vw;
+    max-height: 80vh;
+}
+
 .message-filter-panel {
     width: 600px;
     max-width: 90vw;

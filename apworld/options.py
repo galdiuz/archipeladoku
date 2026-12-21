@@ -119,19 +119,6 @@ class DisabledLocations(Options.OptionSet):
     valid_keys = {"blocks", "rows", "columns", "boards"}
 
 
-class LocationScouting(Options.Choice):
-    """How scouting of locations is handled.
-    - Auto: Locations are scouted automatically when fully revealed.
-    - Manual: Locations can be scouted manually.
-    - Disabled: Locations cannot be scouted.
-    """
-    display_name = "Location Scouting"
-    option_auto = "auto"
-    option_manual = "manual"
-    option_disabled = "disabled"
-    default = "manual"
-
-
 class SolveSelectedCellRatio(Options.Range):
     """Ratio of Solve Selected Cell filler items to number of boards, in percent."""
     display_name = "Filler Ratio: Solve Selected Cell"
@@ -239,7 +226,6 @@ option_groups = [
             AdditionalStartingBlocks,
             DuplicateProgression,
             DisabledLocations,
-            LocationScouting,
         ],
     ),
     OptionGroup(
@@ -270,7 +256,7 @@ class ArchipeladokuOptions(Options.PerGameCommonOptions):
     additional_starting_blocks: AdditionalStartingBlocks
     duplicate_progression: DuplicateProgression
     disabled_locations: DisabledLocations
-    location_scouting: LocationScouting
+    location_scouting: Options.Removed
     solve_selected_cell_ratio: SolveSelectedCellRatio
     solve_random_cell_ratio: SolveRandomCellRatio
     remove_random_candidate_ratio: RemoveRandomCandidateRatio

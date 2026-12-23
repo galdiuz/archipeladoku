@@ -11,7 +11,9 @@ interface BoardData {
     discoTrap: boolean
     tunnelVisionTrap: boolean
     candidateShuffleTrap: boolean
+    candidateShuffleTrapSpeed: number
     spinTrap: boolean
+    spinTrapSpeed: number
     fireworks: boolean
     animationsEnabled: boolean
     candidateLayout: number
@@ -261,9 +263,9 @@ const minScale = 0.1
 const maxScale = 4
 const friction = 0.97
 const flingSpeed = 4
-const candidateShuffleInterval = 2000
-const candidateShuffleDuration = 600
-const spinInterval = 1000
+const baseCandidateShuffleInterval = 2000
+const baseCandidateShuffleDuration = 600
+const baseSpinInterval = 1000
 const spinDuration = 800
 
 
@@ -607,7 +609,9 @@ class ArchipeladokuBoard extends HTMLElement {
     candidateSubYMap: Map<number, number> = new Map()
     candidateSubSize: number = 0
     candidateShuffleTrap: boolean = false
+    candidateShuffleTrapSpeed: number = 1
     spinTrap: boolean = false
+    spinTrapSpeed: number = 1
     numberSpinAngles: Map<number, number> = new Map()
     lastSpunNumber: number = 0
     candidateMotion: Map<number, CandidateMotion> = new Map()
@@ -842,12 +846,26 @@ class ArchipeladokuBoard extends HTMLElement {
             this.stopTunnelVisionTrapAnimation()
         }
 
+        this.candidateShuffleTrapSpeed = value.candidateShuffleTrapSpeed
+
+        const shuffleTimer = this.animations.get('candidate-shuffle-timer')
+        if (shuffleTimer) {
+            shuffleTimer.duration = this.getCandidateShuffleTrapInterval()
+        }
+
         if (!this.candidateShuffleTrap && value.candidateShuffleTrap && this.animationsEnabled) {
             this.candidateShuffleTrap = true
             this.startCandidateShuffleTrapAnimation()
         } else if (this.candidateShuffleTrap && !value.candidateShuffleTrap) {
             this.candidateShuffleTrap = false
             this.stopCandidateShuffleTrapAnimation()
+        }
+
+        this.spinTrapSpeed = value.spinTrapSpeed
+
+        const spinTimer = this.animations.get('spin-trap-timer')
+        if (spinTimer) {
+            spinTimer.duration = this.getSpinTrapInterval()
         }
 
         if (!this.spinTrap && value.spinTrap && this.animationsEnabled) {
@@ -1463,11 +1481,16 @@ class ArchipeladokuBoard extends HTMLElement {
     }
 
 
+    getSpinTrapInterval() {
+        return baseSpinInterval / (this.spinTrapSpeed || 1)
+    }
+
+
     startSpinTrapAnimation() {
         this.addAnimation({
             id: 'spin-trap-timer',
             startTime: performance.now(),
-            duration: spinInterval,
+            duration: this.getSpinTrapInterval(),
             loop: true,
             onUpdate: () => {},
             onComplete: () => this.spinRandomNumber(),
@@ -1481,14 +1504,18 @@ class ArchipeladokuBoard extends HTMLElement {
 
 
     spinRandomNumber() {
-        if (this.blockSize < 2) {
+        const candidates: number[] = []
+        for (let number = 1; number <= this.blockSize; number++) {
+            if (number !== this.lastSpunNumber && !this.animations.has(`spin-trap-spin-${number}`)) {
+                candidates.push(number)
+            }
+        }
+
+        if (candidates.length === 0) {
             return
         }
 
-        let number = 1 + Math.floor(Math.random() * (this.blockSize - 1))
-        if (number >= this.lastSpunNumber) {
-            number += 1
-        }
+        const number = candidates[Math.floor(Math.random() * candidates.length)]!
         this.lastSpunNumber = number
 
         this.addAnimation({
@@ -1574,6 +1601,19 @@ class ArchipeladokuBoard extends HTMLElement {
     }
 
 
+    getCandidateShuffleTrapInterval() {
+        return baseCandidateShuffleInterval / (this.candidateShuffleTrapSpeed || 1)
+    }
+
+
+    getCandidateShuffleTrapDuration() {
+        return Math.min(
+            baseCandidateShuffleDuration,
+            this.getCandidateShuffleTrapInterval(),
+        )
+    }
+
+
     startCandidateShuffleTrapAnimation() {
         const remaining: number[] = []
         for (let number = 1; number <= this.blockSize; number++) {
@@ -1586,12 +1626,12 @@ class ArchipeladokuBoard extends HTMLElement {
             targets.set(number, remaining.splice(index, 1)[0]!)
         }
 
-        this.startCandidateTransition(targets, candidateShuffleDuration)
+        this.startCandidateTransition(targets, this.getCandidateShuffleTrapDuration())
 
         this.addAnimation({
             id: 'candidate-shuffle-timer',
             startTime: performance.now(),
-            duration: candidateShuffleInterval,
+            duration: this.getCandidateShuffleTrapInterval(),
             loop: true,
             onUpdate: () => {},
             onComplete: () => this.swapRandomCandidates(),
@@ -1607,7 +1647,7 @@ class ArchipeladokuBoard extends HTMLElement {
             targets.set(number, number)
         }
 
-        this.startCandidateTransition(targets, candidateShuffleDuration)
+        this.startCandidateTransition(targets, this.getCandidateShuffleTrapDuration())
     }
 
 
@@ -1627,7 +1667,7 @@ class ArchipeladokuBoard extends HTMLElement {
             [second, this.candidateMotion.get(first)?.slot ?? first],
         ])
 
-        this.startCandidateTransition(targets, candidateShuffleDuration)
+        this.startCandidateTransition(targets, this.getCandidateShuffleTrapDuration())
     }
 
 

@@ -98,6 +98,7 @@ type alias Model =
     , candidateLayout : Int
     , candidateMode : Bool
     , candidateShuffleTrap : TrapModel
+    , candidateShuffleTrapSpeed : Float
     , cellBlocks : Dict ( Int, Int ) (List Area)
     , cellBoards : Dict ( Int, Int ) (List Area)
     , cellCols : Dict ( Int, Int ) (List Area)
@@ -196,6 +197,7 @@ type alias Model =
     , solveSelectedCellUsed : Int
     , solvedLocations : Set Int
     , spinTrap : TrapModel
+    , spinTrapSpeed : Float
     , timezone : Time.Zone
     , toastMessages : List ToastMessage
     , trapDuration : Int
@@ -226,6 +228,7 @@ type Msg
     | CancelTrapsPressed
     | CandidateLayoutChanged String
     | CandidateModeChanged Bool
+    | CandidateShuffleTrapSpeedChanged String
     | CellSelected ( Int, Int )
     | ClearBoardPressed
     | ClearCellPressed
@@ -330,6 +333,7 @@ type Msg
     | SolveSelectedCellRatioInputBlurred
     | SolveSelectedCellRatioInputChanged String
     | SolveSingleCandidatesPressed
+    | SpinTrapSpeedChanged String
     | SyncSolvedFromServerPressed
     | SyncSolvedToServerPressed
     | ToggleCandidateModePressed
@@ -390,6 +394,7 @@ init flagsValue =
       , candidateLayout = 0
       , candidateMode = False
       , candidateShuffleTrap = initialTrapModel
+      , candidateShuffleTrapSpeed = 1.0
       , cellBlocks = Dict.empty
       , cellBoards = Dict.empty
       , cellCols = Dict.empty
@@ -493,6 +498,7 @@ init flagsValue =
       , solveSelectedCellUsed = 0
       , solvedLocations = Set.empty
       , spinTrap = initialTrapModel
+      , spinTrapSpeed = 1.0
       , timezone = Time.utc
       , toastMessages = []
       , trapDuration = 60
@@ -687,6 +693,16 @@ update msg model =
             ( { model | candidateMode = value }
             , Cmd.none
             )
+
+        CandidateShuffleTrapSpeedChanged value ->
+            ( { model
+                | candidateShuffleTrapSpeed =
+                    String.toFloat value
+                        |> Maybe.withDefault 1.0
+              }
+            , setLocalStorage ( "apdk-candidate-shuffle-trap-speed", value )
+            )
+                |> andThen updateBoardData
 
         CellSelected ( row, col ) ->
             if Dict.member ( row, col ) model.solution then
@@ -2197,6 +2213,16 @@ update msg model =
             )
                 |> andThen (updateState True)
 
+        SpinTrapSpeedChanged value ->
+            ( { model
+                | spinTrapSpeed =
+                    String.toFloat value
+                        |> Maybe.withDefault 1.0
+              }
+            , setLocalStorage ( "apdk-spin-trap-speed", value )
+            )
+                |> andThen updateBoardData
+
         SyncSolvedFromServerPressed ->
             ( queueServerSolves model
             , Cmd.none
@@ -3644,7 +3670,9 @@ encodeData model =
         , ( "discoTrap", Encode.bool (model.discoTrap.timer > 0) )
         , ( "tunnelVisionTrap", Encode.bool (model.tunnelVisionTrap.timer > 0) )
         , ( "candidateShuffleTrap", Encode.bool (model.candidateShuffleTrap.timer > 0) )
+        , ( "candidateShuffleTrapSpeed", Encode.float model.candidateShuffleTrapSpeed )
         , ( "spinTrap", Encode.bool (model.spinTrap.timer > 0) )
+        , ( "spinTrapSpeed", Encode.float model.spinTrapSpeed )
         , ( "fireworks", Encode.bool (model.fireworksTimer > 0) )
         , ( "animationsEnabled", Encode.bool model.animationsEnabled )
         , ( "candidateLayout", Encode.int model.candidateLayout )
@@ -4195,6 +4223,24 @@ updateFromLocalStorageValue key value model =
         "apdk-candidate-layout" ->
             ( { model
                 | candidateLayout = candidateLayoutFromString value
+              }
+            , Cmd.none
+            )
+
+        "apdk-candidate-shuffle-trap-speed" ->
+            ( { model
+                | candidateShuffleTrapSpeed =
+                    String.toFloat value
+                        |> Maybe.withDefault 1.0
+              }
+            , Cmd.none
+            )
+
+        "apdk-spin-trap-speed" ->
+            ( { model
+                | spinTrapSpeed =
+                    String.toFloat value
+                        |> Maybe.withDefault 1.0
               }
             , Cmd.none
             )
@@ -4781,7 +4827,7 @@ updateStateGoal model =
         , if model.gameIsLocal then
             Cmd.none
 
-        else
+          else
             goal ()
         )
 
@@ -10646,6 +10692,27 @@ viewInfoPanelItems model =
         ]
 
 
+viewTrapSpeedSetting : String -> (String -> Msg) -> Float -> List Float -> Html Msg
+viewTrapSpeedSetting label toMsg currentSpeed options =
+    Html.label
+        [ HA.class "row gap-s" ]
+        [ Html.text label
+        , Html.select
+            [ HE.onInput toMsg
+            ]
+            (List.map
+                (\speed ->
+                    Html.option
+                        [ HA.value (String.fromFloat speed)
+                        , HA.selected (currentSpeed == speed)
+                        ]
+                        [ Html.text ("x" ++ String.fromFloat speed) ]
+                )
+                options
+            )
+        ]
+
+
 viewInfoPanelSettings : Model -> Html Msg
 viewInfoPanelSettings model =
     Html.details
@@ -10806,6 +10873,19 @@ viewInfoPanelSettings model =
                         [ Html.text "15 minutes" ]
                     ]
                 ]
+            , viewTrapSpeedSetting
+                "Candidate shuffle trap speed:"
+                CandidateShuffleTrapSpeedChanged
+                model.candidateShuffleTrapSpeed
+                [ 0.25
+                , 0.5
+                , 1
+                , 2
+                , 3
+                , 5
+                , 10
+                , 20
+                ]
             , Html.label
                 [ HA.class "row gap-s" ]
                 [ Html.text "Emoji trap variant:"
@@ -10833,6 +10913,18 @@ viewInfoPanelSettings model =
                         ]
                         [ Html.text "Random" ]
                     ]
+                ]
+            , viewTrapSpeedSetting
+                "Spin trap speed:"
+                SpinTrapSpeedChanged
+                model.spinTrapSpeed
+                [ 0.25
+                , 0.5
+                , 1
+                , 2
+                , 3
+                , 5
+                , 10
                 ]
             , Html.button
                 [ HA.class "button"

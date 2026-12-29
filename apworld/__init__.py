@@ -3,7 +3,7 @@ import math
 from typing import Any, ClassVar
 
 from . import options, utils
-from BaseClasses import CollectionState, Item, ItemClassification, Location, Region, MultiWorld
+from BaseClasses import CollectionState, Item, ItemClassification, Location, Region, MultiWorld, Tutorial
 from Options import OptionError
 from collections import defaultdict
 from rule_builder.rules import Has, HasAll
@@ -21,10 +21,26 @@ class ArchipeladokuSettings(Group):
 
 
 class ArchipeladokuWeb(WebWorld):
+    theme = "stone"
+    game_info_languages = ["en"]
+    setup_en = Tutorial(
+        tutorial_name="Setup Guide",
+        description="How to setup Archipeladoku in Archipelago",
+        language="English",
+        file_name="setup_en.md",
+        link="setup/en",
+        authors=["galdiuz"]
+    )
+    tutorials = [setup_en]
+    
     option_groups = options.option_groups
 
 
 class ArchipeladokuWorld(World):
+    """
+    Archipeladoku is Sudoku for Archipelago. You start with one board, and more boards have to be unlocked one block at a time. 
+    Each solved row, column, block, or entire board is a location. The blocks you have to unlock are your items.
+    """
     game = "Archipeladoku"
 
     web = ArchipeladokuWeb()
